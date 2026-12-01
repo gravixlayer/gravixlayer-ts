@@ -17,6 +17,8 @@
  * handshake in `node-http`.
  */
 
+const H2_STREAM_WINDOW_BYTES = 16 * 1024 * 1024;
+const H2_CONN_WINDOW_BYTES = 32 * 1024 * 1024;
 const PREWARM = 4;
 const MAX_THREADS = 8;
 
@@ -164,7 +166,7 @@ port.on('message', (msg) => {
       try {
         session = http2.connect(msg.origin, {
           createConnection: () => connected,
-          settings: { enablePush: false, maxConcurrentStreams: 100 },
+          settings: { enablePush: false, maxConcurrentStreams: 100, initialWindowSize: msg.streamWindow },
         });
       } catch (error) {
         giveUp(error instanceof Error ? error.message : String(error), 'ERR_HTTP2');
@@ -180,6 +182,7 @@ port.on('message', (msg) => {
       });
       session.once('connect', () => {
         if (settled || closing || gen !== myGen || !session || !socket) return;
+        session.setLocalWindowSize(msg.connWindow);
         settled = true;
         up = true;
         clearTimeout(timer);
@@ -727,6 +730,8 @@ class LaneThread {
         servername: options.servername ?? '',
         rejectUnauthorized: options.rejectUnauthorized,
         timeoutMs: options.timeoutMs,
+        streamWindow: H2_STREAM_WINDOW_BYTES,
+        connWindow: H2_CONN_WINDOW_BYTES,
       });
     });
   }

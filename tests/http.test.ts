@@ -352,6 +352,57 @@ describe('pooled fetch', () => {
     }
   });
 
+  it.each([
+    { label: 'lane worker', lanes: true },
+    { label: 'in-process', lanes: false },
+  ])(
+    'advertises enlarged stream and connection receive windows on the $label path',
+    async ({ lanes }) => {
+      const certs = selfSignedCerts();
+      const seen: Array<{ streamWindow: number | undefined; connWindow: number | undefined }> = [];
+      const server = createSecureServer(certs);
+      // Exact wire truth: initialWindowSize comes from the client's SETTINGS
+      // frame; the connection window comes from the WINDOW_UPDATE its
+      // setLocalWindowSize sends. Both precede the first request HEADERS on
+      // the wire, so capturing them in the stream handler is deterministic.
+      // stream.state.localWindowSize would be the server's own receive
+      // window instead, so it cannot observe the client's settings.
+      const advertised = new Map<object, number | undefined>();
+      server.on('session', (session) => {
+        session.on('remoteSettings', (settings) => {
+          advertised.set(session, settings.initialWindowSize);
+        });
+      });
+      server.on('stream', (stream) => {
+        if (!stream.session) throw new Error('stream without session');
+        seen.push({
+          streamWindow: advertised.get(stream.session),
+          connWindow: stream.session.state.remoteWindowSize,
+        });
+        stream.respond({ ':status': 200, 'content-type': 'application/json' });
+        stream.end('{}');
+      });
+      await listen(server);
+      const port = (server.address() as AddressInfo).port;
+      useLaneThreads(lanes);
+      const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
+      try {
+        const response = await pooled.fetch(`https://127.0.0.1:${port}/`, {});
+        expect(response.status).toBe(200);
+        expect(seen.length).toBeGreaterThan(0);
+        for (const capture of seen) {
+          expect(capture.streamWindow).toBe(16 * 1024 * 1024);
+          expect(capture.connWindow).toBe(32 * 1024 * 1024);
+        }
+      } finally {
+        useLaneThreads(true);
+        await pooled.close();
+        await closeServer(server);
+        rmSync(certs.dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('still handshakes in-process when lane threads are off', async () => {
     const certs = selfSignedCerts();
     const server = createSecureServer(certs);

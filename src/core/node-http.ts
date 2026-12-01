@@ -132,6 +132,8 @@ const H2_LANES = 4;
 const H2_LANE_DEPTH = 4;
 
 /** TCP/TLS/HTTP/2 connect deadline. */
+const H2_STREAM_WINDOW_BYTES = 16 * 1024 * 1024;
+const H2_CONN_WINDOW_BYTES = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
 
 /**
@@ -292,6 +294,7 @@ interface Http2Session {
   once(event: 'error', listener: (error: Error) => void): void;
   once(event: 'close', listener: () => void): void;
   once(event: 'connect', listener: () => void): void;
+  setLocalWindowSize(size: number): void;
 }
 
 interface Http2Lib {
@@ -299,7 +302,11 @@ interface Http2Lib {
     authority: string,
     options?: {
       createConnection?: () => TlsSocket;
-      settings?: { enablePush?: boolean; maxConcurrentStreams?: number };
+      settings?: {
+        enablePush?: boolean;
+        maxConcurrentStreams?: number;
+        initialWindowSize?: number;
+      };
     },
   ): Http2Session;
   constants: { NGHTTP2_CANCEL: number };
@@ -1535,7 +1542,11 @@ function dialSocketInline(
       }
       const session = node.http2.connect(url.origin, {
         createConnection: () => socket,
-        settings: { enablePush: false, maxConcurrentStreams: 100 },
+        settings: {
+          enablePush: false,
+          maxConcurrentStreams: 100,
+          initialWindowSize: H2_STREAM_WINDOW_BYTES,
+        },
       });
       const timer = setTimeout(() => {
         session.destroy();
@@ -1548,6 +1559,7 @@ function dialSocketInline(
       });
       session.once('connect', () => {
         clearTimeout(timer);
+        session.setLocalWindowSize(H2_CONN_WINDOW_BYTES);
         try {
           session.setTimeout(0);
         } catch {

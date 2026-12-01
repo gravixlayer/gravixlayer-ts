@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Large downloads and uploads no longer crawl on high-latency links. The
+  HTTP/2 transport now opens streams with a 16 MiB stream window and a
+  32 MiB connection window on both connect paths instead of the 64 KiB
+  defaults, which capped a single transfer at roughly 2 MiB/s per 30 ms of
+  round-trip time. Transfers that stayed local are unchanged; transfers
+  crossing a WAN improve by an order of magnitude.
+
 ## [0.1.55] - 2026-11-24
 
 ### Fixed
