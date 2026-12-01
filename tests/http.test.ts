@@ -322,8 +322,14 @@ describe('pooled fetch', () => {
       // after releaseParked and dials off the cached answer a turn later —
       // still served by the one lookup, which is the invariant here.
       expect(dials).toEqual([]);
-      for (let i = 0; i < 8 && dials.length < 4; i++) await flush();
-      expect(dials).toEqual(['127.0.0.1', '127.0.0.1', '127.0.0.1', '127.0.0.1']);
+      // Lane dialing crosses a worker-thread boundary: thread spawn plus
+      // module evaluation take real time, not a fixed number of loop turns.
+      // The invariant is that one lookup serves every dial, not how fast the
+      // workers start, so wait on the condition rather than a flush count.
+      await vi.waitFor(
+        () => expect(dials).toEqual(['127.0.0.1', '127.0.0.1', '127.0.0.1', '127.0.0.1']),
+        { timeout: 10_000, interval: 20 },
+      );
       expect(lookups).toEqual(['lanes.example']);
     } finally {
       restore();
