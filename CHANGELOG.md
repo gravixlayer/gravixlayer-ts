@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Explicit-length downloads wider than one chunk page instead of silently
+  truncating: a single request with `length` above the server's per-request
+  ceiling came back short and the byte count alone could not tell a
+  truncated page from end-of-file. Chunked requests never straddle the
+  ceiling, so a short page can only mean the file ended.
+
 ## [0.1.56] - 2026-12-01
 
 ### Fixed

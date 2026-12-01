@@ -883,17 +883,26 @@ export class RuntimeFile extends APIResource {
     };
 
     const start = options.offset ?? 0;
-    if (options.length !== undefined && options.length > 0) {
-      return get(start, options.length);
-    }
+    // Explicit lengths page exactly like whole-file reads: a single
+    // uncapped request wider than the server's per-request ceiling would
+    // come back silently short, and the byte count alone cannot tell a
+    // truncated page from end-of-file. Chunked requests never straddle
+    // the ceiling, so a short page can only mean the file ended.
+    let remaining = options.length !== undefined && options.length > 0 ? options.length : undefined;
 
     const parts: Uint8Array[] = [];
     let offset = start;
     for (;;) {
-      const part = await get(offset, DOWNLOAD_CHUNK_BYTES);
+      const want =
+        remaining === undefined ? DOWNLOAD_CHUNK_BYTES : Math.min(remaining, DOWNLOAD_CHUNK_BYTES);
+      const part = await get(offset, want);
       parts.push(part);
       offset += part.length;
-      if (part.length < DOWNLOAD_CHUNK_BYTES) break;
+      if (remaining !== undefined) {
+        remaining -= part.length;
+        if (remaining <= 0) break;
+      }
+      if (part.length < want) break;
     }
     if (parts.length === 1) return parts[0]!;
 
