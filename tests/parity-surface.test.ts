@@ -422,3 +422,22 @@ describe('billing and usage', () => {
     await expectRejection(client.agents.getUsageChart(''), GravixLayerInvalidArgumentError);
   });
 });
+
+describe('wire contract completeness — runtime record and live metrics', () => {
+  it('decodes wallet_paused on runtime records', async () => {
+    const { client } = testClient([
+      jsonResponse({ id: RUNTIME_ID, status: 'running', wallet_paused: true, os: 'linux', arch: 'x86_64' }),
+    ]);
+    const runtime = await client.runtime.create({ template: 'base-small' });
+    expect(runtime.walletPaused).toBe(true);
+    expect(runtime.info.walletPaused).toBe(true);
+  });
+
+  it('decodes network_egress_drops in live metrics', async () => {
+    const { client } = testClient([
+      jsonResponse({ cpu_usage_percent: 1, kernel_version: '6.1.0', network_egress_drops: 17 }),
+    ]);
+    const live = await client.runtime.getLiveMetrics(RUNTIME_ID);
+    expect(live.networkEgressDrops).toBe(17);
+  });
+});

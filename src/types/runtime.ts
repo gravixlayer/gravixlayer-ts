@@ -59,6 +59,9 @@ export interface RuntimeInfo {
   arch?: string;
   /** Failure detail, present when the runtime entered the `error` state. */
   errorMessage?: string;
+  /** True when the runtime was paused by wallet enforcement rather than by an
+   * explicit lifecycle call. */
+  walletPaused?: boolean;
 }
 
 /**
@@ -121,6 +124,9 @@ export function parseRuntimeInfo(data: Record<string, unknown>): RuntimeInfo {
 
   const errorMessage = optStr(data, 'error_message');
   if (errorMessage !== undefined) info.errorMessage = errorMessage;
+
+  const walletPaused = optBool(data, 'wallet_paused');
+  if (walletPaused !== undefined) info.walletPaused = walletPaused;
 
   return info;
 }
@@ -223,6 +229,8 @@ export interface RuntimeLiveMetrics {
   loadAvg15m: number;
   iowaitPercent: number;
   kernelVersion: string;
+  /** Packets dropped on egress by the guest network stack. */
+  networkEgressDrops: number;
 }
 
 export function parseRuntimeLiveMetrics(data: Record<string, unknown>): RuntimeLiveMetrics {
@@ -251,6 +259,7 @@ export function parseRuntimeLiveMetrics(data: Record<string, unknown>): RuntimeL
     loadAvg15m: num(data, 'load_avg_15m'),
     iowaitPercent: num(data, 'iowait_percent'),
     kernelVersion: str(data, 'kernel_version'),
+    networkEgressDrops: num(data, 'network_egress_drops'),
   };
 }
 

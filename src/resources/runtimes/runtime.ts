@@ -226,6 +226,12 @@ export class Runtime {
     return this.state.errorMessage;
   }
 
+  /** True when the runtime was paused by wallet enforcement rather than by an
+   * explicit lifecycle call. */
+  get walletPaused(): boolean | undefined {
+    return this.state.walletPaused;
+  }
+
   /** The full cached snapshot of the runtime's state. */
   get info(): RuntimeInfo {
     return this.state;

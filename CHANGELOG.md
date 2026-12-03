@@ -14,7 +14,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   at boot.
 - `RuntimeInfo` carries `os`, `arch`, and `errorMessage`, with matching
   accessors on the runtime handle. `errorMessage` holds the failure detail
-  when a runtime enters the `error` state.
+  when a runtime enters the `error` state. `RuntimeInfo` also carries
+  `walletPaused` — true when the runtime was paused by wallet enforcement
+  rather than by an explicit lifecycle call — and live metrics carry
+  `networkEgressDrops`, the count of packets dropped on egress by the
+  guest network stack.
 - `runtime.getLiveMetrics` (and the handle method) reads a single
   point-in-time system snapshot straight from the guest: load averages,
   file-descriptor usage, process count, kernel version, per-packet network
