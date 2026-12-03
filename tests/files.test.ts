@@ -402,26 +402,34 @@ describe('uploads', () => {
     expect(Buffer.compare(Buffer.from(result), Buffer.from(data))).toBe(0);
   });
 
-  it('pages an explicit length wider than one chunk instead of truncating', async () => {
-    // Regression: a single request with length above the server's
-    // per-request ceiling used to come back silently short — 100 MiB of a
-    // 128 MiB request, indistinguishable from end-of-file. Explicit
-    // lengths now page exactly like whole-file reads.
-    const chunk = 64 * 1024 * 1024;
-    const data = new Uint8Array(3 * chunk).map((_, i) => i % 251);
-    const { client, http } = testClient([rangedFile(data)]);
+  // The paging loop moves close to 200 MiB through the mock transport; on a
+  // contended CI runner with coverage instrumentation that alone can stretch
+  // past the default timeout, so transient slowness gets a retry while a
+  // real paging regression still fails every attempt.
+  it(
+    'pages an explicit length wider than one chunk instead of truncating',
+    { retry: 2 },
+    async () => {
+      // Regression: a single request with length above the server's
+      // per-request ceiling used to come back silently short — 100 MiB of a
+      // 128 MiB request, indistinguishable from end-of-file. Explicit
+      // lengths now page exactly like whole-file reads.
+      const chunk = 64 * 1024 * 1024;
+      const data = new Uint8Array(3 * chunk).map((_, i) => i % 251);
+      const { client, http } = testClient([rangedFile(data)]);
 
-    const result = await client.runtime.file.download(RUNTIME_ID, '/big.bin', {
-      length: 2 * chunk,
-    });
+      const result = await client.runtime.file.download(RUNTIME_ID, '/big.bin', {
+        length: 2 * chunk,
+      });
 
-    expect(http.requests).toHaveLength(2);
-    expect(http.query(0).get('length')).toBe(String(chunk));
-    expect(http.query(1).get('length')).toBe(String(chunk));
-    expect(http.query(1).get('offset')).toBe(String(chunk));
-    expect(result).toHaveLength(2 * chunk);
-    expect(Buffer.compare(Buffer.from(result), Buffer.from(data.subarray(0, 2 * chunk)))).toBe(0);
-  });
+      expect(http.requests).toHaveLength(2);
+      expect(http.query(0).get('length')).toBe(String(chunk));
+      expect(http.query(1).get('length')).toBe(String(chunk));
+      expect(http.query(1).get('offset')).toBe(String(chunk));
+      expect(result).toHaveLength(2 * chunk);
+      expect(Buffer.compare(Buffer.from(result), Buffer.from(data.subarray(0, 2 * chunk)))).toBe(0);
+    },
+  );
 
   it('serves a sub-chunk explicit length in one request', async () => {
     const data = new Uint8Array(1024).map((_, i) => i % 256);

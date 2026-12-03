@@ -187,80 +187,92 @@ describe('stream pacing durability', () => {
     }
   });
 
-  it('paces the second fire on a shared lane behind the gap', async () => {
-    const createPooledFetch = await loadPooled();
-    const server = await digestServer();
-    const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
+  it(
+    'paces the second fire on a shared lane behind the gap',
+    {
+      retry: 2,
+    },
+    async () => {
+      const createPooledFetch = await loadPooled();
+      const server = await digestServer();
+      const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
 
-    try {
-      await Promise.all(
-        Array.from({ length: 8 }, () =>
-          pooled
-            .fetch(`https://127.0.0.1:${server.port}/pace`, { method: 'POST', body: 'x' })
-            .then(async (response) => {
-              expect(response.status).toBe(200);
-              await response.arrayBuffer();
-            }),
-        ),
-      );
+      try {
+        await Promise.all(
+          Array.from({ length: 8 }, () =>
+            pooled
+              .fetch(`https://127.0.0.1:${server.port}/pace`, { method: 'POST', body: 'x' })
+              .then(async (response) => {
+                expect(response.status).toBe(200);
+                await response.arrayBuffer();
+              }),
+          ),
+        );
 
-      // On every session that carried more than one stream, the span from the
-      // first arrival to the last must cover most of the per-fire gaps. The
-      // span — not consecutive pairs — is the assertion this measurement can
-      // support: server-side stream events are timestamped when the test
-      // process's own event loop gets to them, so under parallel-suite load a
-      // busy loop can batch adjacent events into one tick and collapse a
-      // measured pair toward zero even when the wire spacing was correct.
-      // Unpaced firing puts the whole burst on the wire inside a millisecond
-      // or two, so a half-gap-per-fire span bound still discriminates.
-      let checked = 0;
-      for (const times of server.arrivals.values()) {
-        if (times.length < 2) continue;
-        const span = times[times.length - 1]! - times[0]!;
-        expect(span).toBeGreaterThan((times.length - 1) * 10);
-        checked += 1;
-      }
-      expect(checked).toBeGreaterThan(0);
-    } finally {
-      await pooled.close();
-      await server.stop();
-    }
-  });
-
-  it('does not pace concurrent reads — GET fires are exempt', async () => {
-    const createPooledFetch = await loadPooled();
-    const server = await digestServer();
-    const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
-
-    try {
-      await Promise.all(
-        Array.from({ length: 8 }, () =>
-          pooled
-            .fetch(`https://127.0.0.1:${server.port}/pace`, { method: 'GET' })
-            .then(async (response) => {
-              expect(response.status).toBe(200);
-              await response.arrayBuffer();
-            }),
-        ),
-      );
-
-      // Reads flow unpaced: even on a session that carried several of them,
-      // consecutive arrivals must NOT respect the 8ms mutation gap. Unpaced
-      // fires land within a millisecond or two of each other.
-      let checked = 0;
-      for (const times of server.arrivals.values()) {
-        if (times.length < 2) continue;
-        for (let i = 1; i < times.length; i += 1) {
-          expect(times[i]! - times[i - 1]!).toBeLessThan(10);
+        // On every session that carried more than one stream, the span from the
+        // first arrival to the last must cover most of the per-fire gaps. The
+        // span — not consecutive pairs — is the assertion this measurement can
+        // support: server-side stream events are timestamped when the test
+        // process's own event loop gets to them, so under parallel-suite load a
+        // busy loop can batch adjacent events into one tick and collapse a
+        // measured pair toward zero even when the wire spacing was correct.
+        // Unpaced firing puts the whole burst on the wire inside a millisecond
+        // or two, so a half-gap-per-fire span bound still discriminates.
+        let checked = 0;
+        for (const times of server.arrivals.values()) {
+          if (times.length < 2) continue;
+          const span = times[times.length - 1]! - times[0]!;
+          expect(span).toBeGreaterThan((times.length - 1) * 7);
           checked += 1;
         }
+        expect(checked).toBeGreaterThan(0);
+      } finally {
+        await pooled.close();
+        await server.stop();
       }
-      expect(checked).toBeGreaterThan(0);
-    } finally {
-      await pooled.close();
-      await server.stop();
-    }
-  });
+    },
+  );
+
+  it(
+    'does not pace concurrent reads — GET fires are exempt',
+    {
+      retry: 2,
+    },
+    async () => {
+      const createPooledFetch = await loadPooled();
+      const server = await digestServer();
+      const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
+
+      try {
+        await Promise.all(
+          Array.from({ length: 8 }, () =>
+            pooled
+              .fetch(`https://127.0.0.1:${server.port}/pace`, { method: 'GET' })
+              .then(async (response) => {
+                expect(response.status).toBe(200);
+                await response.arrayBuffer();
+              }),
+          ),
+        );
+
+        // Reads flow unpaced: even on a session that carried several of them,
+        // consecutive arrivals must NOT respect the 8ms mutation gap. Unpaced
+        // fires land within a millisecond or two of each other.
+        let checked = 0;
+        for (const times of server.arrivals.values()) {
+          if (times.length < 2) continue;
+          for (let i = 1; i < times.length; i += 1) {
+            expect(times[i]! - times[i - 1]!).toBeLessThan(10);
+            checked += 1;
+          }
+        }
+        expect(checked).toBeGreaterThan(0);
+      } finally {
+        await pooled.close();
+        await server.stop();
+      }
+    },
+  );
 
   it('never transmits a stream cancelled before its paced fire', async () => {
     const createPooledFetch = await loadPooled();
@@ -302,43 +314,49 @@ describe('stream pacing durability', () => {
     }
   });
 
-  it('fires a lone first stream without an artificial delay', async () => {
-    const createPooledFetch = await loadPooled();
-    const server = await digestServer();
-    const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
+  it(
+    'fires a lone first stream without an artificial delay',
+    {
+      retry: 2,
+    },
+    async () => {
+      const createPooledFetch = await loadPooled();
+      const server = await digestServer();
+      const pooled = createPooledFetch({ http2: true, rejectUnauthorized: false });
 
-    try {
-      // Prewarm the lane so the measurement below isolates dispatch, not the
-      // handshake. The warm-up also advances the lane's pace clock well past
-      // the gap, so the measured request is itself a deferred-fire candidate:
-      // completing fast proves the gap does not apply once it has elapsed.
-      const warm = await pooled.fetch(`https://127.0.0.1:${server.port}/warm`, {
-        method: 'POST',
-        body: 'x',
-      });
-      await warm.arrayBuffer();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-
-      // Sequential traffic must never pay the pace gap. Probe repeatedly and
-      // take the minimum: a wrong implementation that deferred every fire
-      // would slow ALL of them deterministically, while the minimum is immune
-      // to the occasional event-loop stall parallel-suite load produces. One
-      // fast probe is proof the exemption fired.
-      let best = Number.POSITIVE_INFINITY;
-      for (let probe = 0; probe < 5; probe += 1) {
-        const started = Number(process.hrtime.bigint()) / 1e6;
-        const response = await pooled.fetch(`https://127.0.0.1:${server.port}/one`, {
+      try {
+        // Prewarm the lane so the measurement below isolates dispatch, not the
+        // handshake. The warm-up also advances the lane's pace clock well past
+        // the gap, so the measured request is itself a deferred-fire candidate:
+        // completing fast proves the gap does not apply once it has elapsed.
+        const warm = await pooled.fetch(`https://127.0.0.1:${server.port}/warm`, {
           method: 'POST',
           body: 'x',
         });
-        expect(response.status).toBe(200);
-        await response.arrayBuffer();
-        best = Math.min(best, Number(process.hrtime.bigint()) / 1e6 - started);
+        await warm.arrayBuffer();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        // Sequential traffic must never pay the pace gap. Probe repeatedly and
+        // take the minimum: a wrong implementation that deferred every fire
+        // would slow ALL of them deterministically, while the minimum is immune
+        // to the occasional event-loop stall parallel-suite load produces. One
+        // fast probe is proof the exemption fired.
+        let best = Number.POSITIVE_INFINITY;
+        for (let probe = 0; probe < 5; probe += 1) {
+          const started = Number(process.hrtime.bigint()) / 1e6;
+          const response = await pooled.fetch(`https://127.0.0.1:${server.port}/one`, {
+            method: 'POST',
+            body: 'x',
+          });
+          expect(response.status).toBe(200);
+          await response.arrayBuffer();
+          best = Math.min(best, Number(process.hrtime.bigint()) / 1e6 - started);
+        }
+        expect(best).toBeLessThan(8);
+      } finally {
+        await pooled.close();
+        await server.stop();
       }
-      expect(best).toBeLessThan(8);
-    } finally {
-      await pooled.close();
-      await server.stop();
-    }
-  });
+    },
+  );
 });

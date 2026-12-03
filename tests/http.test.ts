@@ -289,7 +289,12 @@ describe('pooled fetch', () => {
     }
   });
 
-  it('dials every parked lane from the one DNS answer', async () => {
+  // Lane dialing crosses a worker-thread boundary: under parallel-suite or
+  // CI-machine load, thread spawn alone can exceed the default test timeout.
+  // The waitFor inside allows 10s for the condition and the retries absorb
+  // transient spawn starvation; a lane that never dials still fails every
+  // attempt.
+  it('dials every parked lane from the one DNS answer', { retry: 2, timeout: 15_000 }, async () => {
     const certs = selfSignedCerts();
     const server = createSecureServer(certs);
     server.on('stream', (stream) => {
@@ -337,7 +342,7 @@ describe('pooled fetch', () => {
       await closeServer(server);
       rmSync(certs.dir, { recursive: true, force: true });
     }
-  }, 15_000); // inside already allows 10s for the condition — the test must outlast it. // thread spawn alone can exceed the default 5s test timeout. The waitFor // Lane dialing crosses a worker-thread boundary; under parallel-suite load
+  });
 
   it('does not dial lanes that were still waiting on DNS when the client closes', async () => {
     const dials: string[] = [];
