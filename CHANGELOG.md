@@ -6,6 +6,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `runtime.create` accepts `wait` and `mcp`. With `wait: false` the API
+  acknowledges creation immediately and the runtime boots asynchronously —
+  the returned runtime reports status `creating` until provisioning
+  finishes. `mcp` passes an MCP attach spec (`{ servers: [...] }`) through
+  at boot.
+- `RuntimeInfo` carries `os`, `arch`, and `errorMessage`, with matching
+  accessors on the runtime handle. `errorMessage` holds the failure detail
+  when a runtime enters the `error` state.
+- `runtime.getLiveMetrics` (and the handle method) reads a single
+  point-in-time system snapshot straight from the guest: load averages,
+  file-descriptor usage, process count, kernel version, per-packet network
+  counters, and disk operation counts alongside the core usage gauges.
+- `RuntimeMetrics` additionally parses `loadAvg1m`/`loadAvg5m`/`loadAvg15m`,
+  `uptimeSeconds`, `processCount`, and `iowaitPercent` when the API reports
+  them.
+- `agents.getQuota` reads the account's tier limits and live consumption
+  across vCPU, memory, disk, and the API rate limits.
+- `templates.retryBuild` starts a fresh build from the same definition as a
+  previous one, returning the new build's id.
+- `identity.providers.listByType` lists the account's providers of one type
+  (`oauth2`, `oidc`, or `api_key`).
+- `identity.providers.listAPIKeys` lists a provider's or project's redacted
+  API-key credentials — metadata, usage counters, and revocation state;
+  key material is never returned.
+
+- `agents.getBillingSummary` reads the account's usage and cost rollup for
+  one billing period — cpu/ram/storage hours and costs, runtime counts, and
+  per-cloud/per-region breakdowns. `agents.getBillingHistory` pages the
+  metered runtime sessions, and `agents.getUsageChart` reads time-bucketed
+  usage series for the `runtimes`, `cpu-hours`, `ram-hours`, `storage`, and
+  `costs` kinds.
+
 ## [0.1.57] - 2026-12-01
 
 ### Fixed

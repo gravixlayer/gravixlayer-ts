@@ -34,6 +34,7 @@ import {
   type PtyInputResponse,
   type PtySession,
   type RuntimeInfo,
+  type RuntimeLiveMetrics,
   type RuntimeMetrics,
   type RuntimeTimeoutResponse,
   type SetPermissionsResponse,
@@ -210,6 +211,21 @@ export class Runtime {
     return this.state.metadata;
   }
 
+  /** Guest operating system, for example `linux`. */
+  get os(): string | undefined {
+    return this.state.os;
+  }
+
+  /** Guest CPU architecture, for example `x86_64`. */
+  get arch(): string | undefined {
+    return this.state.arch;
+  }
+
+  /** Failure detail, present when the runtime entered the `error` state. */
+  get errorMessage(): string | undefined {
+    return this.state.errorMessage;
+  }
+
   /** The full cached snapshot of the runtime's state. */
   get info(): RuntimeInfo {
     return this.state;
@@ -306,6 +322,15 @@ export class Runtime {
   /** Sample current CPU, memory, disk, and network usage. */
   async getMetrics(options: RequestOptions = {}): Promise<RuntimeMetrics> {
     return this.runtimes.getMetrics(this.requireAlive(), options);
+  }
+
+  /**
+   * Read a single point-in-time system snapshot straight from the guest —
+   * load averages, file descriptors, process count, kernel version, and
+   * per-packet network counters alongside the core usage gauges.
+   */
+  async getLiveMetrics(options: RequestOptions = {}): Promise<RuntimeLiveMetrics> {
+    return this.runtimes.getLiveMetrics(this.requireAlive(), options);
   }
 
   // -------------------------------------------------------------------------

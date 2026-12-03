@@ -4,7 +4,7 @@
  */
 
 import { GravixLayerInvalidArgumentError } from '../core/errors.js';
-import { compact, num, optStr, str, strMap } from '../core/parse.js';
+import { bool, compact, num, optNum, optStr, parseList, str, strMap } from '../core/parse.js';
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -509,4 +509,264 @@ export function readPorts(value: unknown): number[] {
   return value
     .map((item) => Number(item))
     .filter((port) => Number.isInteger(port) && port > 0 && port <= 65535);
+}
+
+/**
+ * The account's resource quota: the tier limits and current consumption
+ * across vCPU, memory, disk, and the API rate limits.
+ */
+export interface Quota {
+  accountId: string;
+  tierId: string;
+  tierName: string;
+  tierDisplayName: string;
+  /** True when the account's limits deviate from its tier's defaults. */
+  isCustomOverride: boolean;
+  vcpuLimit: number;
+  vcpuUsed: number;
+  ramGbLimit: number;
+  ramMbUsed: number;
+  diskGbLimit: number;
+  diskMbUsed: number;
+  /** Disk consumed by live runtimes, in mebibytes. */
+  diskMbRuntimes: number;
+  /** Disk consumed by saved snapshots, in mebibytes. */
+  diskMbSnapshots: number;
+  /** Disk consumed by template images, in mebibytes. */
+  diskMbTemplates: number;
+  apiRequestsPerMin: number;
+  runtimeCreationPerMin: number;
+  runtimeLifecyclePerMin: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function parseQuota(data: Record<string, unknown>): Quota {
+  const quota: Quota = {
+    accountId: str(data, 'account_id'),
+    tierId: str(data, 'tier_id'),
+    tierName: str(data, 'tier_name'),
+    tierDisplayName: str(data, 'tier_display_name'),
+    isCustomOverride: bool(data, 'is_custom_override'),
+    vcpuLimit: num(data, 'vcpu_limit'),
+    vcpuUsed: num(data, 'vcpu_used'),
+    ramGbLimit: num(data, 'ram_gb_limit'),
+    ramMbUsed: num(data, 'ram_mb_used'),
+    diskGbLimit: num(data, 'disk_gb_limit'),
+    diskMbUsed: num(data, 'disk_mb_used'),
+    diskMbRuntimes: num(data, 'disk_mb_runtimes'),
+    diskMbSnapshots: num(data, 'disk_mb_snapshots'),
+    diskMbTemplates: num(data, 'disk_mb_templates'),
+    apiRequestsPerMin: num(data, 'api_requests_per_min'),
+    runtimeCreationPerMin: num(data, 'runtime_creation_per_min'),
+    runtimeLifecyclePerMin: num(data, 'runtime_lifecycle_per_min'),
+  };
+  const createdAt = optStr(data, 'created_at');
+  if (createdAt !== undefined) quota.createdAt = createdAt;
+  const updatedAt = optStr(data, 'updated_at');
+  if (updatedAt !== undefined) quota.updatedAt = updatedAt;
+  return quota;
+}
+
+/** The account's usage and cost rollup for one billing period. */
+export interface BillingSummary {
+  accountId: string;
+  month?: string;
+  periodStart: string;
+  periodEnd: string;
+  totalCpuHours: number;
+  totalRamGbHours: number;
+  totalStorageGbHours: number;
+  cpuCost: number;
+  ramCost: number;
+  storageCost: number;
+  totalCost: number;
+  totalRuntimes: number;
+  activeRuntimes: number;
+  cloudBreakdown: Record<string, number>;
+  regionBreakdown: Record<string, number>;
+  templateBreakdown: Record<string, number>;
+}
+
+export function parseBillingSummary(data: Record<string, unknown>): BillingSummary {
+  const out: BillingSummary = {
+    accountId: str(data, 'account_id'),
+    periodStart: str(data, 'period_start'),
+    periodEnd: str(data, 'period_end'),
+    totalCpuHours: num(data, 'total_cpu_hours'),
+    totalRamGbHours: num(data, 'total_ram_gb_hours'),
+    totalStorageGbHours: num(data, 'total_storage_gb_hours'),
+    cpuCost: num(data, 'cpu_cost'),
+    ramCost: num(data, 'ram_cost'),
+    storageCost: num(data, 'storage_cost'),
+    totalCost: num(data, 'total_cost'),
+    totalRuntimes: num(data, 'total_runtimes'),
+    activeRuntimes: num(data, 'active_runtimes'),
+    cloudBreakdown: (data['cloud_breakdown'] as Record<string, number>) ?? {},
+    regionBreakdown: (data['region_breakdown'] as Record<string, number>) ?? {},
+    templateBreakdown: (data['template_breakdown'] as Record<string, number>) ?? {},
+  };
+  const month = optStr(data, 'month');
+  if (month !== undefined) out.month = month;
+  return out;
+}
+
+/** One runtime's metered session within the billing history. */
+export interface BillingRecord {
+  billingId: string;
+  runtimeId: string;
+  accountId: string;
+  sessionStart?: string;
+  sessionEnd?: string;
+  durationSeconds: number;
+  vcpuCount: number;
+  memoryMb: number;
+  storageGb: number;
+  avgCpuPercent: number;
+  avgMemoryPercent: number;
+  totalCpuSeconds: number;
+  totalRamGbSeconds: number;
+  storageGbMonths: number;
+  cpuCost: number;
+  ramCost: number;
+  storageCost: number;
+  totalCost: number;
+  billingStatus: string;
+  errorMessage?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export function parseBillingRecord(data: Record<string, unknown>): BillingRecord {
+  const out: BillingRecord = {
+    billingId: str(data, 'billing_id'),
+    runtimeId: str(data, 'runtime_id'),
+    accountId: str(data, 'account_id'),
+    durationSeconds: num(data, 'duration_seconds'),
+    vcpuCount: num(data, 'vcpu_count'),
+    memoryMb: num(data, 'memory_mb'),
+    storageGb: num(data, 'storage_gb'),
+    avgCpuPercent: num(data, 'avg_cpu_percent'),
+    avgMemoryPercent: num(data, 'avg_memory_percent'),
+    totalCpuSeconds: num(data, 'total_cpu_seconds'),
+    totalRamGbSeconds: num(data, 'total_ram_gb_seconds'),
+    storageGbMonths: num(data, 'storage_gb_months'),
+    cpuCost: num(data, 'cpu_cost'),
+    ramCost: num(data, 'ram_cost'),
+    storageCost: num(data, 'storage_cost'),
+    totalCost: num(data, 'total_cost'),
+    billingStatus: str(data, 'billing_status'),
+  };
+  const sessionStart = optStr(data, 'session_start');
+  if (sessionStart !== undefined) out.sessionStart = sessionStart;
+  const sessionEnd = optStr(data, 'session_end');
+  if (sessionEnd !== undefined) out.sessionEnd = sessionEnd;
+  const errorMessage = optStr(data, 'error_message');
+  if (errorMessage !== undefined) out.errorMessage = errorMessage;
+  const createdAt = optStr(data, 'created_at');
+  if (createdAt !== undefined) out.createdAt = createdAt;
+  const updatedAt = optStr(data, 'updated_at');
+  if (updatedAt !== undefined) out.updatedAt = updatedAt;
+  return out;
+}
+
+/** One page of metered runtime sessions. */
+export interface BillingHistory {
+  records: BillingRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+  pages: number;
+}
+
+export function parseBillingHistory(data: Record<string, unknown>): BillingHistory {
+  return {
+    records: parseList(data, 'records', parseBillingRecord),
+    page: num(data, 'page'),
+    pageSize: num(data, 'page_size'),
+    total: num(data, 'total'),
+    pages: num(data, 'pages'),
+  };
+}
+
+/**
+ * One time-bucketed measurement in a usage chart. The breakdown object is
+ * present for the `runtimes` and `costs` kinds and carries the composition
+ * of the bucket's value.
+ */
+export interface UsageChartPoint {
+  timestamp: string;
+  value: number;
+  breakdown?: Record<string, number>;
+}
+
+/** Rollup of the chart window. Which fields are set depends on the kind. */
+export interface UsageChartSummary {
+  totalRuntimes?: number;
+  totalStarted?: number;
+  totalTerminated?: number;
+  totalTimedOut?: number;
+  peakActive?: number;
+  totalCpuHours?: number;
+  totalRamGbHours?: number;
+  totalStorageGbHours?: number;
+  peakStorageGb?: number;
+  totalCpuCost?: number;
+  totalRamCost?: number;
+  totalStorageCost?: number;
+  totalCost?: number;
+}
+
+/** A time-bucketed usage series. */
+export interface UsageChart {
+  periodStart: string;
+  periodEnd: string;
+  granularity: string;
+  dataPoints: UsageChartPoint[];
+  summary: UsageChartSummary;
+}
+
+export function parseUsageChart(data: Record<string, unknown>): UsageChart {
+  const points = parseList(data, 'data_points', (point) => {
+    const out: UsageChartPoint = {
+      timestamp: str(point, 'timestamp'),
+      value: num(point, 'value'),
+    };
+    const breakdown = point['breakdown'] as Record<string, number> | undefined;
+    if (breakdown) out.breakdown = breakdown;
+    return out;
+  });
+  return {
+    periodStart: str(data, 'period_start'),
+    periodEnd: str(data, 'period_end'),
+    granularity: str(data, 'granularity'),
+    dataPoints: points,
+    summary: parseUsageChartSummary((data['summary'] as Record<string, unknown>) ?? {}),
+  };
+}
+
+function parseUsageChartSummary(data: Record<string, unknown>): UsageChartSummary {
+  const out: UsageChartSummary = {};
+  const intKeys: Array<[string, keyof UsageChartSummary]> = [
+    ['total_runtimes', 'totalRuntimes'],
+    ['total_started', 'totalStarted'],
+    ['total_terminated', 'totalTerminated'],
+    ['total_timed_out', 'totalTimedOut'],
+    ['peak_active', 'peakActive'],
+  ];
+  const floatKeys: Array<[string, keyof UsageChartSummary]> = [
+    ['total_cpu_hours', 'totalCpuHours'],
+    ['total_ram_gb_hours', 'totalRamGbHours'],
+    ['total_storage_gb_hours', 'totalStorageGbHours'],
+    ['peak_storage_gb', 'peakStorageGb'],
+    ['total_cpu_cost', 'totalCpuCost'],
+    ['total_ram_cost', 'totalRamCost'],
+    ['total_storage_cost', 'totalStorageCost'],
+    ['total_cost', 'totalCost'],
+  ];
+  for (const [wire, key] of [...intKeys, ...floatKeys]) {
+    const value = optNum(data, wire);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
 }

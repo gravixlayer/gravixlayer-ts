@@ -14,7 +14,13 @@ import { createTarGz, type TarEntry } from '../core/tar.js';
 import { AGENT_BUILD_PHASE_LABELS, BuildProgress, stderrIsTty } from '../core/progress.js';
 import { sleep } from '../core/time.js';
 import type { RequestOptions } from '../core/transport.js';
-import { buildListEndpoint, pathSegment, SERVICES, type QueryValue } from '../core/url.js';
+import {
+  buildListEndpoint,
+  pathSegment,
+  SERVICES,
+  withQuery,
+  type QueryValue,
+} from '../core/url.js';
 import { assertNonEmpty, rejectRemovedTimeoutSeconds } from '../core/validate.js';
 import {
   isTerminalAgentBuildStatus,
@@ -26,6 +32,10 @@ import {
   serializeAgentBuildConfig,
   serializeAgentDeploy,
   serializeAgentInvoke,
+  parseBillingHistory,
+  parseBillingSummary,
+  parseQuota,
+  parseUsageChart,
   AgentBuildStatus as AgentBuildState,
   type AgentBuildConfig,
   type AgentBuildResponse,
@@ -35,6 +45,10 @@ import {
   type AgentDestroyResponse,
   type AgentEndpoint,
   type AgentInvokeParams,
+  type BillingHistory,
+  type BillingSummary,
+  type Quota,
+  type UsageChart,
 } from '../types/agents.js';
 import { parseTemplateListResponse, type TemplateListResponse } from '../types/templates.js';
 import {
@@ -156,6 +170,37 @@ function requestOptions(options: RequestOptions): RequestOptions {
 const MAX_CACHED_ENDPOINTS = 1024;
 
 /** Build, deploy, and invoke agents. */
+/** Filters for the billing summary read. */
+export interface BillingSummaryOptions extends RequestOptions {
+  /** Billing period in YYYY-MM form. Defaults to the current period. */
+  month?: string;
+  /** Project to scope the rollup to. Defaults to the whole account. */
+  projectId?: string;
+}
+
+/** Filters for the billing history read. */
+export interface BillingHistoryOptions extends RequestOptions {
+  /** Project to scope the history to. Defaults to the whole account. */
+  projectId?: string;
+  page?: number;
+  /** Page size. Server default 50, maximum 100. */
+  pageSize?: number;
+  startTime?: string;
+  endTime?: string;
+  runtimeId?: string;
+  status?: string;
+}
+
+/** Filters for the usage chart read. */
+export interface UsageChartOptions extends RequestOptions {
+  /** Project to scope the series to. Defaults to the whole account. */
+  projectId?: string;
+  /** One of 15m, 30m, hourly, daily, weekly, monthly, quarterly. Default daily. */
+  granularity?: string;
+  startTime?: string;
+  endTime?: string;
+}
+
 export class Agents extends APIResource {
   /** Deployed agents' base URLs, so an invocation skips the endpoint lookup. */
   private readonly endpoints = new Map<string, string>();
@@ -397,6 +442,90 @@ export class Agents extends APIResource {
     );
     if (endpoint.endpoint) this.remember(agentId, trimTrailingSlash(endpoint.endpoint));
     return endpoint;
+  }
+
+  /**
+   * Read the account's resource quota — tier limits and live consumption
+   * across vCPU, memory, disk, and the API rate limits.
+   */
+  async getQuota(options: RequestOptions = {}): Promise<Quota> {
+    return parseQuota(
+      asRecord(
+        await this.http.request({
+          method: 'GET',
+          path: 'quota',
+          service: SERVICES.agents,
+          options,
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Read the account's usage and cost rollup for one billing period —
+   * cpu/ram/storage hours and costs, runtime counts, and the per-cloud and
+   * per-region breakdowns. `month` selects the period in YYYY-MM form.
+   */
+  async getBillingSummary(options: BillingSummaryOptions = {}): Promise<BillingSummary> {
+    return parseBillingSummary(
+      asRecord(
+        await this.http.request({
+          method: 'GET',
+          path: withQuery('billing/summary', {
+            month: options.month,
+            project_id: options.projectId,
+          }),
+          service: SERVICES.agents,
+          options: requestOptions(options),
+        }),
+      ),
+    );
+  }
+
+  /** Read one page of the account's metered runtime sessions. */
+  async getBillingHistory(options: BillingHistoryOptions = {}): Promise<BillingHistory> {
+    return parseBillingHistory(
+      asRecord(
+        await this.http.request({
+          method: 'GET',
+          path: withQuery('billing/history', {
+            page: options.page,
+            page_size: options.pageSize,
+            start_time: options.startTime,
+            end_time: options.endTime,
+            runtime_id: options.runtimeId,
+            status: options.status,
+            project_id: options.projectId,
+          }),
+          service: SERVICES.agents,
+          options: requestOptions(options),
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Read a time-bucketed usage series. `kind` is one of `runtimes`,
+   * `cpu-hours`, `ram-hours`, `storage`, or `costs`.
+   */
+  async getUsageChart(kind: string, options: UsageChartOptions = {}): Promise<UsageChart> {
+    assertNonEmpty(kind, 'kind');
+
+    return parseUsageChart(
+      asRecord(
+        await this.http.request({
+          method: 'GET',
+          path: withQuery(`usage/charts/${pathSegment(kind, 'kind')}`, {
+            granularity: options.granularity,
+            start_time: options.startTime,
+            end_time: options.endTime,
+            project_id: options.projectId,
+          }),
+          service: SERVICES.agents,
+          options: requestOptions(options),
+        }),
+      ),
+    );
   }
 
   /** Tear down a deployed agent, releasing its hostname and runtime. */

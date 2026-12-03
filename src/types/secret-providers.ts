@@ -6,7 +6,7 @@
  * being written into a template or passed on a command line.
  */
 
-import { bool, num, optStr, parseList, str } from '../core/parse.js';
+import { bool, jsonMap, num, optStr, parseList, str, strArray } from '../core/parse.js';
 
 /** A secret's metadata. The value itself is never returned by the API. */
 export interface SecretInfo {
@@ -79,6 +79,65 @@ export function parseSecretProvider(data: Record<string, unknown>): SecretProvid
 export interface SecretProviderList {
   providers: SecretProvider[];
   total: number;
+}
+
+/**
+ * An API-key credential stored in a provider, in redacted form — key material
+ * is never returned by the list endpoint, only metadata and usage state.
+ */
+export interface IdentityAPIKey {
+  id: string;
+  providerId: string;
+  accountId: string;
+  accessor: string;
+  /** Masked hint of the key, for example `gl_sk_...xyz`. */
+  displayHint: string;
+  name: string;
+  description: string;
+  scopes: string[];
+  metadata: Record<string, unknown>;
+  expiresAt: string;
+  maxUses: number;
+  useCount: number;
+  lastUsedAt: string;
+  lastUsedIp: string;
+  isActive: boolean;
+  revokedAt: string;
+  revokedReason: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function parseIdentityAPIKey(data: Record<string, unknown>): IdentityAPIKey {
+  return {
+    id: str(data, 'id'),
+    providerId: str(data, 'provider_id'),
+    accountId: str(data, 'account_id'),
+    accessor: str(data, 'accessor'),
+    displayHint: str(data, 'display_hint'),
+    name: str(data, 'name'),
+    description: str(data, 'description'),
+    scopes: strArray(data, 'scopes'),
+    metadata: jsonMap(data, 'metadata') ?? {},
+    expiresAt: str(data, 'expires_at'),
+    maxUses: num(data, 'max_uses'),
+    useCount: num(data, 'use_count'),
+    lastUsedAt: str(data, 'last_used_at'),
+    lastUsedIp: str(data, 'last_used_ip'),
+    isActive: bool(data, 'is_active', true),
+    revokedAt: str(data, 'revoked_at'),
+    revokedReason: str(data, 'revoked_reason'),
+    createdAt: str(data, 'created_at'),
+    updatedAt: str(data, 'updated_at'),
+  };
+}
+
+/** One page of redacted API-key credentials. */
+export interface IdentityAPIKeyList {
+  apiKeys: IdentityAPIKey[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 /** A list of secret metadata. */

@@ -53,6 +53,12 @@ export interface RuntimeInfo {
   ipAddress?: string;
   /** Whether SSH access is currently enabled. */
   sshEnabled?: boolean;
+  /** Guest operating system, for example `linux`. */
+  os?: string;
+  /** Guest CPU architecture, for example `x86_64`. */
+  arch?: string;
+  /** Failure detail, present when the runtime entered the `error` state. */
+  errorMessage?: string;
 }
 
 /**
@@ -107,6 +113,15 @@ export function parseRuntimeInfo(data: Record<string, unknown>): RuntimeInfo {
   const sshEnabled = optBool(data, 'ssh_enabled');
   if (sshEnabled !== undefined) info.sshEnabled = sshEnabled;
 
+  const os = optStr(data, 'os');
+  if (os !== undefined) info.os = os;
+
+  const arch = optStr(data, 'arch');
+  if (arch !== undefined) info.arch = arch;
+
+  const errorMessage = optStr(data, 'error_message');
+  if (errorMessage !== undefined) info.errorMessage = errorMessage;
+
   return info;
 }
 
@@ -135,10 +150,22 @@ export interface RuntimeMetrics {
   networkRx: number;
   /** Bytes transmitted on the network since boot. */
   networkTx: number;
+  /** One-minute load average, when reported. */
+  loadAvg1m?: number;
+  /** Five-minute load average, when reported. */
+  loadAvg5m?: number;
+  /** Fifteen-minute load average, when reported. */
+  loadAvg15m?: number;
+  /** Guest uptime in seconds, when reported. */
+  uptimeSeconds?: number;
+  /** Running process count, when reported. */
+  processCount?: number;
+  /** CPU time waiting on I/O as a percentage, when reported. */
+  iowaitPercent?: number;
 }
 
 export function parseRuntimeMetrics(data: Record<string, unknown>): RuntimeMetrics {
-  return {
+  const out: RuntimeMetrics = {
     timestamp: str(data, 'timestamp'),
     cpuUsage: num(data, 'cpu_usage'),
     memoryUsage: num(data, 'memory_usage'),
@@ -147,6 +174,83 @@ export function parseRuntimeMetrics(data: Record<string, unknown>): RuntimeMetri
     diskWrite: num(data, 'disk_write'),
     networkRx: num(data, 'network_rx'),
     networkTx: num(data, 'network_tx'),
+  };
+  const loadAvg1m = optNum(data, 'load_avg_1m');
+  if (loadAvg1m !== undefined) out.loadAvg1m = loadAvg1m;
+  const loadAvg5m = optNum(data, 'load_avg_5m');
+  if (loadAvg5m !== undefined) out.loadAvg5m = loadAvg5m;
+  const loadAvg15m = optNum(data, 'load_avg_15m');
+  if (loadAvg15m !== undefined) out.loadAvg15m = loadAvg15m;
+  const uptimeSeconds = optNum(data, 'uptime_seconds');
+  if (uptimeSeconds !== undefined) out.uptimeSeconds = uptimeSeconds;
+  const processCount = optNum(data, 'process_count');
+  if (processCount !== undefined) out.processCount = processCount;
+  const iowaitPercent = optNum(data, 'iowait_percent');
+  if (iowaitPercent !== undefined) out.iowaitPercent = iowaitPercent;
+  return out;
+}
+
+/**
+ * A single point-in-time system snapshot of the runtime, as returned by
+ * `GET /v1/agents/runtime/{id}/metrics/live`. Unlike the metrics history
+ * series, this is one fresh sample read straight from the guest.
+ */
+export interface RuntimeLiveMetrics {
+  /** CPU utilisation as a percentage. */
+  cpuUsagePercent: number;
+  memoryTotalBytes: number;
+  memoryUsedBytes: number;
+  memoryBuffersBytes: number;
+  memoryCachedBytes: number;
+  diskTotalBytes: number;
+  diskUsedBytes: number;
+  diskReadsCompleted: number;
+  diskWritesCompleted: number;
+  diskReadBytes: number;
+  diskWriteBytes: number;
+  networkRxBytes: number;
+  networkTxBytes: number;
+  networkRxPackets: number;
+  networkTxPackets: number;
+  processCount: number;
+  /** Open file descriptors in the guest. */
+  openFds: number;
+  /** File-descriptor limit in the guest. */
+  maxFds: number;
+  uptimeSeconds: number;
+  loadAvg1m: number;
+  loadAvg5m: number;
+  loadAvg15m: number;
+  iowaitPercent: number;
+  kernelVersion: string;
+}
+
+export function parseRuntimeLiveMetrics(data: Record<string, unknown>): RuntimeLiveMetrics {
+  return {
+    cpuUsagePercent: num(data, 'cpu_usage_percent'),
+    memoryTotalBytes: num(data, 'memory_total_bytes'),
+    memoryUsedBytes: num(data, 'memory_used_bytes'),
+    memoryBuffersBytes: num(data, 'memory_buffers_bytes'),
+    memoryCachedBytes: num(data, 'memory_cached_bytes'),
+    diskTotalBytes: num(data, 'disk_total_bytes'),
+    diskUsedBytes: num(data, 'disk_used_bytes'),
+    diskReadsCompleted: num(data, 'disk_reads_completed'),
+    diskWritesCompleted: num(data, 'disk_writes_completed'),
+    diskReadBytes: num(data, 'disk_read_bytes'),
+    diskWriteBytes: num(data, 'disk_write_bytes'),
+    networkRxBytes: num(data, 'network_rx_bytes'),
+    networkTxBytes: num(data, 'network_tx_bytes'),
+    networkRxPackets: num(data, 'network_rx_packets'),
+    networkTxPackets: num(data, 'network_tx_packets'),
+    processCount: num(data, 'process_count'),
+    openFds: num(data, 'open_fds'),
+    maxFds: num(data, 'max_fds'),
+    uptimeSeconds: num(data, 'uptime_seconds'),
+    loadAvg1m: num(data, 'load_avg_1m'),
+    loadAvg5m: num(data, 'load_avg_5m'),
+    loadAvg15m: num(data, 'load_avg_15m'),
+    iowaitPercent: num(data, 'iowait_percent'),
+    kernelVersion: str(data, 'kernel_version'),
   };
 }
 

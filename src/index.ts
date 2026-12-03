@@ -217,6 +217,7 @@ export {
   type RuntimeInfo,
   type RuntimeKillResponse,
   type RuntimeList,
+  type RuntimeLiveMetrics,
   type RuntimeMetrics,
   type RuntimeTimeoutResponse,
   type RuntimeWebService,
@@ -296,9 +297,12 @@ export {
   AgentBuildError,
   AgentBuildTimeoutError,
   type AgentSource,
+  type BillingHistoryOptions,
+  type BillingSummaryOptions,
   type BuildAgentOptions,
   type DeployAgentOptions,
   type ListAgentTemplatesOptions,
+  type UsageChartOptions,
   type WaitForBuildOptions,
 } from './resources/agents.js';
 
@@ -336,6 +340,7 @@ export {
   Identity,
   SecretProviders,
   type CreateProviderOptions,
+  type ListAPIKeysOptions,
   type ListProvidersOptions,
   type SecretInput,
   type UpdateProviderOptions,
@@ -343,6 +348,8 @@ export {
 } from './resources/identity.js';
 
 export type {
+  IdentityAPIKey,
+  IdentityAPIKeyList,
   SecretInfo,
   SecretList,
   SecretProvider,

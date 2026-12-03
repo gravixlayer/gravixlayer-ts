@@ -8,6 +8,7 @@
  * Values are write-only: they go up, and everything that comes back is masked.
  */
 
+import { GravixLayerInvalidArgumentError } from '../core/errors.js';
 import { asRecord, bool, parseList } from '../core/parse.js';
 import type { RequestOptions } from '../core/transport.js';
 import {
@@ -20,8 +21,10 @@ import {
 import { assertNonEmpty, assertRuntimeId } from '../core/validate.js';
 import type { SuccessResponse } from '../types/network-policies.js';
 import {
+  parseIdentityAPIKey,
   parseSecretInfo,
   parseSecretProvider,
+  type IdentityAPIKeyList,
   type SecretInfo,
   type SecretList,
   type SecretProvider,
@@ -68,6 +71,18 @@ export interface ListProvidersOptions extends ProjectScopedOptions {
   offset?: number;
   /** Filter by name. */
   search?: string;
+}
+
+/** Options for listing the redacted API keys of a provider or project. */
+export interface ListAPIKeysOptions extends ProjectScopedOptions {
+  /** The provider whose keys are listed. Takes precedence over `projectId`. */
+  providerId?: string;
+  /** Include revoked keys in the listing. Defaults to false. */
+  includeRevoked?: boolean;
+  /** Maximum number of keys to return. Server default 20, maximum 100. */
+  limit?: number;
+  /** Number of keys to skip. Defaults to 0. */
+  offset?: number;
 }
 
 /** Options for {@link SecretProviders.update}. */
@@ -167,6 +182,65 @@ export class SecretProviders extends APIResource {
 
     const providers = parseList(data, 'providers', parseSecretProvider);
     return { providers, total: Number(data['total'] ?? providers.length) };
+  }
+
+  /** List the account's providers of one type — `oauth2`, `oidc`, or `api_key`. */
+  async listByType(
+    providerType: string,
+    options: ListProvidersOptions = {},
+  ): Promise<SecretProviderList> {
+    assertNonEmpty(providerType, 'providerType');
+    const type = pathSegment(providerType, 'providerType');
+
+    const data = asRecord(
+      await this.http.request({
+        method: 'GET',
+        path: buildListEndpoint(`providers/by-type/${type}`, {
+          limit: options.limit ?? 100,
+          offset: options.offset ?? 0,
+        }),
+        service: SERVICES.identity,
+        options: requestOptions(options),
+      }),
+    );
+
+    const providers = parseList(data, 'providers', parseSecretProvider);
+    return { providers, total: Number(data['total'] ?? providers.length) };
+  }
+
+  /**
+   * List the redacted API-key credentials stored in a provider or project.
+   *
+   * Key material is never returned — the listing carries metadata, usage
+   * counters, and revocation state. Exactly one of `providerId` or
+   * `projectId` is required; `providerId` wins when both are set.
+   */
+  async listAPIKeys(options: ListAPIKeysOptions): Promise<IdentityAPIKeyList> {
+    if (!options.providerId && !options.projectId) {
+      throw new GravixLayerInvalidArgumentError('`providerId` or `projectId` is required.');
+    }
+
+    const data = asRecord(
+      await this.http.request({
+        method: 'GET',
+        path: withQuery('api-keys', {
+          provider_id: options.providerId,
+          project_id: options.projectId,
+          include_revoked: options.includeRevoked ? 'true' : undefined,
+          limit: options.limit,
+          offset: options.offset,
+        }),
+        service: SERVICES.identity,
+        options: requestOptions(options),
+      }),
+    );
+
+    return {
+      apiKeys: parseList(data, 'api_keys', parseIdentityAPIKey),
+      total: Number(data['total'] ?? 0),
+      limit: Number(data['limit'] ?? 0),
+      offset: Number(data['offset'] ?? 0),
+    };
   }
 
   /** Fetch one provider, including its masked secrets. */

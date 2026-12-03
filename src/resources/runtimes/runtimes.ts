@@ -27,6 +27,7 @@ import {
   parseExecutionError,
   parseExecutionResult,
   parseRuntimeInfo,
+  parseRuntimeLiveMetrics,
   parseRuntimeMetrics,
   parseRuntimeTimeoutResponse,
   parseSSHInfo,
@@ -42,6 +43,7 @@ import {
   type RuntimeInfo,
   type RuntimeKillResponse,
   type RuntimeList,
+  type RuntimeLiveMetrics,
   type RuntimeMetrics,
   type RuntimeTimeoutResponse,
   type SSHInfo,
@@ -117,6 +119,20 @@ export interface CreateRuntimeOptions extends RequestOptions {
    * repositories. At most 8; paths must be absolute and non-nesting.
    */
   mounts?: MountInput[];
+  /**
+   * When false, the API acknowledges creation immediately with a 202 and the
+   * runtime boots asynchronously — the returned runtime reports status
+   * `creating` until it finishes provisioning. Defaults to true, which waits
+   * for the guest to boot before responding.
+   */
+  wait?: boolean;
+  /**
+   * MCP servers to attach at boot.
+   *
+   * The object is passed through to the API verbatim: `{ servers: [...] }`,
+   * where each entry names a server and its allow policy.
+   */
+  mcp?: Record<string, unknown>;
 }
 
 /** Options for {@link Runtimes.list}. */
@@ -496,6 +512,8 @@ export class Runtimes extends APIResource {
       }
       body['mounts'] = options.mounts.map(buildMountSpec);
     }
+    if (options.wait !== undefined) body['wait'] = options.wait;
+    if (options.mcp !== undefined) body['mcp'] = options.mcp;
 
     // Restoring a snapshot boots a guest, which needs a longer budget than the
     // default. An explicit requestTimeoutMs still wins.
@@ -625,6 +643,29 @@ export class Runtimes extends APIResource {
         await this.http.request({
           method: 'GET',
           path: `runtime/${runtimeId}/metrics`,
+          service: SERVICES.agents,
+          options,
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Read a single point-in-time system snapshot of the runtime, straight from
+   * the guest — load averages, file descriptors, process count, kernel
+   * version, and per-packet network counters alongside the core usage gauges.
+   */
+  async getLiveMetrics(
+    runtimeId: string,
+    options: RequestOptions = {},
+  ): Promise<RuntimeLiveMetrics> {
+    assertRuntimeId(runtimeId);
+
+    return parseRuntimeLiveMetrics(
+      asRecord(
+        await this.http.request({
+          method: 'GET',
+          path: `runtime/${runtimeId}/metrics/live`,
           service: SERVICES.agents,
           options,
         }),

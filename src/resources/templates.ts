@@ -217,6 +217,27 @@ export class Templates extends APIResource {
   }
 
   /**
+   * Start a fresh build from the same definition as a previous one.
+   *
+   * The response carries the **new** build's id — the original build's
+   * history and status are untouched.
+   */
+  async retryBuild(buildId: string, options: RequestOptions = {}): Promise<TemplateBuildResponse> {
+    const build = pathSegment(buildId, 'buildId');
+
+    return parseTemplateBuildResponse(
+      asRecord(
+        await this.http.request({
+          method: 'POST',
+          path: `template/builds/${build}/retry`,
+          service: SERVICES.agents,
+          options,
+        }),
+      ),
+    );
+  }
+
+  /**
    * Stream a build's durable event log as server-sent events.
    *
    * Stored events replay first (`seq > afterSeq`), then live output follows
