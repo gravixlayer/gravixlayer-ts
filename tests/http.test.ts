@@ -337,7 +337,7 @@ describe('pooled fetch', () => {
       await closeServer(server);
       rmSync(certs.dir, { recursive: true, force: true });
     }
-  });
+  }, 15_000); // inside already allows 10s for the condition — the test must outlast it. // thread spawn alone can exceed the default 5s test timeout. The waitFor // Lane dialing crosses a worker-thread boundary; under parallel-suite load
 
   it('does not dial lanes that were still waiting on DNS when the client closes', async () => {
     const dials: string[] = [];
@@ -1189,6 +1189,114 @@ describe('queryIpv4', () => {
       },
     );
     expect(calls).toEqual(['lookup']);
+  });
+  describe('racing', () => {
+    function racingDns(behaviors: Array<{ delayMs: number; err?: Error; addresses?: string[] }>) {
+      const instances: Array<{ fired: boolean; cancelled: boolean }> = [];
+      class MockResolver {
+        private readonly index: number;
+        constructor() {
+          this.index = instances.length;
+          instances.push({ fired: false, cancelled: false });
+        }
+        resolve4(_hostname: string, callback: (err: Error | null, addresses: string[]) => void) {
+          instances[this.index]!.fired = true;
+          const b = behaviors[this.index] ?? { delayMs: 1, addresses: ['10.9.9.9'] };
+          setTimeout(() => callback(b.err ?? null, b.addresses ?? []), b.delayMs);
+        }
+        cancel() {
+          instances[this.index]!.cancelled = true;
+        }
+        getServers() {
+          return ['1.1.1.1', '8.8.8.8'];
+        }
+        setServers() {}
+      }
+      return {
+        dns: {
+          Resolver: MockResolver as never,
+          resolve4() {},
+          lookup() {},
+        },
+        instances,
+      };
+    }
+
+    it('answers from the primary alone when it is fast', async () => {
+      const { dns, instances } = racingDns([{ delayMs: 1, addresses: ['10.0.0.1'] }]);
+      const answer = await new Promise((resolve) => {
+        queryIpv4(dns as never, 'api.test', (err, a) => resolve(a));
+      });
+      expect(answer).toEqual(['10.0.0.1']);
+      expect(instances).toHaveLength(1);
+      expect(instances[0]!.cancelled).toBe(true);
+    });
+
+    it('fires a redundant query when the primary stalls past the stagger', async () => {
+      const { dns, instances } = racingDns([
+        { delayMs: 500, addresses: ['10.0.0.1'] },
+        { delayMs: 2, addresses: ['10.0.0.2'] },
+      ]);
+      const started = Date.now();
+      const answer = await new Promise((resolve) => {
+        queryIpv4(dns as never, 'api.test', (_err, a) => resolve(a));
+      });
+      const elapsed = Date.now() - started;
+      expect(answer).toEqual(['10.0.0.2']);
+      expect(instances.length).toBe(2);
+      // The second query wins long before the slow primary would have answered.
+      expect(elapsed).toBeLessThan(200);
+    });
+
+    it('fails fast without racing when the primary answer is definitive', async () => {
+      const failure = Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+      const lookupCalls: string[] = [];
+      const { dns, instances } = racingDns([{ delayMs: 1, err: failure }]);
+      (dns as { lookup: unknown }).lookup = (_h: string, _o: unknown, cb: DnsLookupCallback) => {
+        lookupCalls.push('lookup');
+        cb(null, [{ address: '127.0.0.1', family: 4 }]);
+      };
+      const answer = await new Promise((resolve) => {
+        queryIpv4(dns as never, 'host.test', (_err, a) => resolve(a));
+      });
+      expect(lookupCalls).toEqual(['lookup']);
+      expect(instances).toHaveLength(1);
+      expect(answer).toEqual([{ address: '127.0.0.1', family: 4 }]);
+    });
+
+    it('waits for the in-flight primary when the redundant query fails first', async () => {
+      const failure = Object.assign(new Error('ETIMEOUT'), { code: 'ETIMEOUT' });
+      const { dns } = racingDns([
+        { delayMs: 120, addresses: ['10.0.0.7'] },
+        { delayMs: 2, err: failure },
+      ]);
+      const answer = await new Promise((resolve) => {
+        queryIpv4(dns as never, 'api.test', (_err, a) => resolve(a));
+      });
+      // The primary's good answer must win even though the redundant query errored first.
+      expect(answer).toEqual(['10.0.0.7']);
+    });
+
+    it('honours GRAVIXLAYER_DNS_RACE_MS=0 as a single query', async () => {
+      const prev = process.env.GRAVIXLAYER_DNS_RACE_MS;
+      process.env.GRAVIXLAYER_DNS_RACE_MS = '0';
+      try {
+        const { dns, instances } = racingDns([{ delayMs: 30, addresses: ['10.0.0.3'] }]);
+        // With racing disabled the dedicated resolve4 path is used, not Resolver.
+        (dns as { resolve4: unknown }).resolve4 = (
+          _h: string,
+          cb: (e: Error | null, a: string[]) => void,
+        ) => cb(null, ['10.0.0.3']);
+        const answer = await new Promise((resolve) => {
+          queryIpv4(dns as never, 'api.test', (_err, a) => resolve(a));
+        });
+        expect(answer).toEqual(['10.0.0.3']);
+        expect(instances).toHaveLength(0);
+      } finally {
+        if (prev === undefined) delete process.env.GRAVIXLAYER_DNS_RACE_MS;
+        else process.env.GRAVIXLAYER_DNS_RACE_MS = prev;
+      }
+    });
   });
 });
 

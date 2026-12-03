@@ -312,9 +312,17 @@ interface Http2Lib {
   constants: { NGHTTP2_CANCEL: number };
 }
 
+interface DnsResolverInstance {
+  resolve4(hostname: string, callback: (err: Error | null, addresses: string[]) => void): void;
+  cancel(): void;
+  getServers(): string[];
+  setServers(servers: string[]): void;
+}
+
 interface DnsLib {
   lookup(hostname: string, options: unknown, callback: DnsLookupCallback): void;
   resolve4?(hostname: string, callback: (err: Error | null, addresses: string[]) => void): void;
+  Resolver?: new (options?: { timeout?: number; tries?: number }) => DnsResolverInstance;
 }
 
 /**
@@ -341,8 +349,8 @@ export function queryIpv4(dns: DnsLib, hostname: string, callback: DnsLookupCall
     dns.lookup(hostname, { family: 4, all: true }, callback);
     return;
   }
-  dns.resolve4(hostname, (err, addresses) => {
-    if (!err && addresses?.length > 0) {
+  const finish = (err: Error | null, addresses?: string[]) => {
+    if (!err && addresses?.length) {
       callback(null, addresses);
       return;
     }
@@ -352,7 +360,102 @@ export function queryIpv4(dns: DnsLib, hostname: string, callback: DnsLookupCall
       return;
     }
     callback(err, undefined);
+  };
+  const raceMs = dnsRaceMs();
+  if (raceMs <= 0 || typeof dns.Resolver !== 'function') {
+    dns.resolve4(hostname, finish);
+    return;
+  }
+  raceResolve4(dns, hostname, raceMs, finish);
+}
+
+/**
+ * Redundant racing resolution: the first A query goes out immediately, and a
+ * second — through rotated resolver servers — only when the first has not
+ * answered within `raceMs`. The first good answer wins and the loser is
+ * cancelled, so a slow or lossy resolver costs the stagger rather than the
+ * resolver's own retry budget. The common case never fires the second query:
+ * its only cost is one unref'd timer.
+ */
+function raceResolve4(
+  dns: DnsLib,
+  hostname: string,
+  raceMs: number,
+  finish: (err: Error | null, addresses?: string[]) => void,
+): void {
+  const Resolver = dns.Resolver as NonNullable<DnsLib['Resolver']>;
+  const first = new Resolver();
+  let second: DnsResolverInstance | undefined;
+  let done = false;
+  let firstErr: Error | null = null;
+  const cancelTimer = { t: undefined as ReturnType<typeof setTimeout> | undefined };
+
+  const win = (err: Error | null, addresses?: string[]) => {
+    if (done) return;
+    done = true;
+    if (cancelTimer.t !== undefined) clearTimeout(cancelTimer.t);
+    for (const r of [first, second]) {
+      if (r === undefined) continue;
+      try {
+        r.cancel();
+      } catch {
+        // Already settled.
+      }
+    }
+    finish(err, addresses);
+  };
+
+  let firstPending = true;
+  let secondPending = false;
+  let secondErr: Error | null = null;
+  const failBoth = () => win(firstErr ?? secondErr ?? new Error('resolution failed'), undefined);
+
+  first.resolve4(hostname, (err, addresses) => {
+    firstPending = false;
+    if (!err && addresses?.length) {
+      win(null, addresses);
+      return;
+    }
+    firstErr = err;
+    if (secondPending) return; // The redundant query is still in flight; wait for it.
+    if (second === undefined) {
+      // Never raced: a fast definitive answer ends resolution exactly as before.
+      win(err ?? new Error('resolution failed'), undefined);
+      return;
+    }
+    failBoth();
   });
+
+  cancelTimer.t = setTimeout(() => {
+    if (done) return;
+    second = new Resolver();
+    try {
+      const servers = first.getServers();
+      if (servers.length > 1) second.setServers([...servers.slice(1), servers[0] as string]);
+    } catch {
+      // Server rotation is best-effort; the race matters more than the order.
+    }
+    secondPending = true;
+    second.resolve4(hostname, (err, addresses) => {
+      secondPending = false;
+      if (!err && addresses?.length) {
+        win(null, addresses);
+        return;
+      }
+      secondErr = err;
+      if (firstPending) return; // The primary is still in flight; wait for it.
+      failBoth();
+    });
+  }, raceMs);
+  cancelTimer.t.unref?.();
+}
+
+/** Stagger for redundant DNS resolution; 0 disables the second query. */
+function dnsRaceMs(): number {
+  const raw = typeof process !== 'undefined' ? process.env?.GRAVIXLAYER_DNS_RACE_MS : undefined;
+  if (raw === undefined || raw === '') return 25;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 25;
 }
 
 type Http2Headers = Record<string, string | string[] | number | undefined>;

@@ -426,7 +426,13 @@ describe('billing and usage', () => {
 describe('wire contract completeness — runtime record and live metrics', () => {
   it('decodes wallet_paused on runtime records', async () => {
     const { client } = testClient([
-      jsonResponse({ id: RUNTIME_ID, status: 'running', wallet_paused: true, os: 'linux', arch: 'x86_64' }),
+      jsonResponse({
+        id: RUNTIME_ID,
+        status: 'running',
+        wallet_paused: true,
+        os: 'linux',
+        arch: 'x86_64',
+      }),
     ]);
     const runtime = await client.runtime.create({ template: 'base-small' });
     expect(runtime.walletPaused).toBe(true);

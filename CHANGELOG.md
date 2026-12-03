@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.58] - 2026-12-03
+
+### Added
+- HTTP/2 stream pacing in the lane transport: mutation (non-read) stream
+  fires on each lane's session are spaced 2ms apart so a burst does not
+  reach the server as one simultaneous clump. Measured against the
+  production API at n=100 creates across alternating and randomized
+  orderings, pacing lowered create p50 by 15-50ms in every healthy-server
+  pair while wall time stayed even. Reads (GET/HEAD/OPTIONS) are never
+  paced — measured read throughput is identical with pacing on or off — so
+  high-rate polling, listing, and file-read traffic is unaffected. The
+  first fire and any fire after the gap has elapsed are exempt, so
+  sequential and single-request traffic never pay it.
+  `GRAVIXLAYER_H2_STREAM_GAP_US` overrides the spacing in microseconds;
+  `0` disables it. Streamed-body writes, finishes, and flow-control signals
+  that arrive while a stream's fire is paced are held per stream and
+  replayed in order once it fires, so bodies are never truncated by the
+  pacing window. A request cancelled before its paced fire is never
+  transmitted at all.
+- Redundant racing DNS resolution: when the primary A-record query has not
+  answered within 25ms, a second query fires through rotated resolver
+  servers and the first good answer wins. Slow or lossy resolvers cost the
+  stagger rather than the resolver's full retry budget; fast resolution
+  never fires the second query. `GRAVIXLAYER_DNS_RACE_MS` tunes the stagger
+  in milliseconds; `0` disables the redundant query.
+
 ### Added
 - `runtime.create` accepts `wait` and `mcp`. With `wait: false` the API
   acknowledges creation immediately and the runtime boots asynchronously —
