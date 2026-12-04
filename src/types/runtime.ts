@@ -62,6 +62,13 @@ export interface RuntimeInfo {
   /** True when the runtime was paused by wallet enforcement rather than by an
    * explicit lifecycle call. */
   walletPaused?: boolean;
+  /** Whether the idle auto-pause sweep may convict this runtime. */
+  autoPause?: boolean;
+  /** Seconds of verified-quiet idleness before the sweep pauses the runtime. */
+  idlePauseSeconds?: number;
+  /** True when the runtime was paused by the idle sweep rather than by an
+   * explicit lifecycle call. */
+  idlePaused?: boolean;
 }
 
 /**
@@ -127,6 +134,15 @@ export function parseRuntimeInfo(data: Record<string, unknown>): RuntimeInfo {
 
   const walletPaused = optBool(data, 'wallet_paused');
   if (walletPaused !== undefined) info.walletPaused = walletPaused;
+
+  const autoPause = optBool(data, 'auto_pause');
+  if (autoPause !== undefined) info.autoPause = autoPause;
+
+  const idlePauseSeconds = optNum(data, 'idle_pause_seconds');
+  if (idlePauseSeconds !== undefined) info.idlePauseSeconds = idlePauseSeconds;
+
+  const idlePaused = optBool(data, 'idle_paused');
+  if (idlePaused !== undefined) info.idlePaused = idlePaused;
 
   return info;
 }
@@ -278,6 +294,23 @@ export function parseRuntimeTimeoutResponse(data: Record<string, unknown>): Runt
   if (timeout !== undefined) out.timeout = timeout;
   const timeoutAt = optStr(data, 'timeout_at');
   if (timeoutAt !== undefined) out.timeoutAt = timeoutAt;
+  return out;
+}
+
+/** Result of updating a runtime's idle auto-pause configuration. */
+export interface RuntimeIdleResponse {
+  message: string;
+  autoPause?: boolean;
+  idlePauseSeconds?: number;
+}
+
+/** Parse an idle-configuration update response. */
+export function parseRuntimeIdleResponse(data: Record<string, unknown>): RuntimeIdleResponse {
+  const out: RuntimeIdleResponse = { message: str(data, 'message') };
+  const autoPause = optBool(data, 'auto_pause');
+  if (autoPause !== undefined) out.autoPause = autoPause;
+  const idlePauseSeconds = optNum(data, 'idle_pause_seconds');
+  if (idlePauseSeconds !== undefined) out.idlePauseSeconds = idlePauseSeconds;
   return out;
 }
 

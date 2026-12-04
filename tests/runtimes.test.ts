@@ -269,6 +269,83 @@ describe('lifecycle', () => {
     expect(http.requests[1]?.url).toContain('/resume');
   });
 
+  it('creates with idle auto-pause config', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ runtime_id: RUNTIME_ID, status: 'running' }),
+    ]);
+    await client.runtime.create({
+      template: 'tpl', cloud: 'c', region: 'r',
+      autoPause: false, idlePauseSeconds: 900,
+    });
+
+    expect(http.jsonBody()).toMatchObject({ auto_pause: false, idle_pause_seconds: 900 });
+  });
+
+  it('omits idle config from create when unspecified', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ runtime_id: RUNTIME_ID, status: 'running' }),
+    ]);
+    await client.runtime.create({ template: 'tpl', cloud: 'c', region: 'r' });
+
+    expect(http.jsonBody()).not.toHaveProperty('auto_pause');
+    expect(http.jsonBody()).not.toHaveProperty('idle_pause_seconds');
+  });
+
+  it('parses idle fields on runtime records', async () => {
+    const { client } = testClient([
+      jsonResponse({
+        runtime_id: RUNTIME_ID, status: 'paused',
+        auto_pause: true, idle_pause_seconds: 900, idle_paused: true,
+      }),
+    ]);
+    const info = await client.runtime.get(RUNTIME_ID);
+
+    expect(info.autoPause).toBe(true);
+    expect(info.idlePauseSeconds).toBe(900);
+    expect(info.idlePaused).toBe(true);
+  });
+
+  it('updates idle config with partial fields', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ message: 'Idle configuration updated successfully', auto_pause: false, idle_pause_seconds: 300 }),
+    ]);
+    const result = await client.runtime.setIdleConfig(RUNTIME_ID, { autoPause: false });
+
+    expect(http.last().method).toBe('POST');
+    expect(http.last().url).toContain(`/runtime/${RUNTIME_ID}/idle`);
+    expect(http.jsonBody()).toEqual({ auto_pause: false });
+    expect(result.autoPause).toBe(false);
+    expect(result.idlePauseSeconds).toBe(300);
+  });
+
+  it('updates the idle window alone', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ message: 'ok', auto_pause: true, idle_pause_seconds: 43200 }),
+    ]);
+    await client.runtime.setIdleConfig(RUNTIME_ID, { idlePauseSeconds: 43200 });
+
+    expect(http.jsonBody()).toEqual({ idle_pause_seconds: 43200 });
+  });
+
+  it('rejects an empty idle update client-side', async () => {
+    const { client, http } = testClient([]);
+    await expect(client.runtime.setIdleConfig(RUNTIME_ID, {})).rejects.toThrow();
+    expect(http.requests).toHaveLength(0);
+  });
+
+  it('forks with idle overrides only when specified', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ children: [] }),
+      jsonResponse({ children: [] }),
+    ]);
+    await client.runtime.fork(RUNTIME_ID, { count: 1, autoPause: true, idlePauseSeconds: 1800 });
+    expect(http.jsonBody()).toMatchObject({ auto_pause: true, idle_pause_seconds: 1800 });
+
+    await client.runtime.fork(RUNTIME_ID, { count: 1 });
+    expect(http.jsonBody()).not.toHaveProperty('auto_pause');
+    expect(http.jsonBody()).not.toHaveProperty('idle_pause_seconds');
+  });
+
   it('extends the timeout', async () => {
     const { client, http } = testClient([
       jsonResponse({ message: 'ok', timeout: 300, timeout_at: '2026-01-01T01:00:00Z' }),

@@ -219,6 +219,7 @@ export {
   type RuntimeList,
   type RuntimeLiveMetrics,
   type RuntimeMetrics,
+  type RuntimeIdleResponse,
   type RuntimeTimeoutResponse,
   type RuntimeWebService,
   type SetPermissionsResponse,

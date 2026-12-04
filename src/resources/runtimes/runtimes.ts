@@ -29,7 +29,9 @@ import {
   parseRuntimeInfo,
   parseRuntimeLiveMetrics,
   parseRuntimeMetrics,
+  parseRuntimeIdleResponse,
   parseRuntimeTimeoutResponse,
+  type RuntimeIdleResponse,
   parseSSHInfo,
   parseSSHStatus,
   type CodeContext,
@@ -133,6 +135,18 @@ export interface CreateRuntimeOptions extends RequestOptions {
    * where each entry names a server and its allow policy.
    */
   mcp?: Record<string, unknown>;
+  /**
+   * Whether the idle auto-pause sweep may convict this runtime. Defaults to
+   * the platform posture (on).
+   */
+  autoPause?: boolean;
+  /**
+   * Seconds of continuous verified-quiet idleness before the sweep pauses
+   * the runtime — bounded 300–43200, defaulting to 1800. This is not the
+   * sandbox lifetime (`timeout`); it is how long the machine may sit idle
+   * before it suspends.
+   */
+  idlePauseSeconds?: number;
 }
 
 /** Options for {@link Runtimes.list}. */
@@ -160,6 +174,13 @@ export interface ForkRuntimeOptions extends RequestOptions {
   envVars?: Record<string, string>;
   /** Extra metadata merged over the parent's on each child. */
   metadata?: Record<string, unknown>;
+  /**
+   * Idle auto-pause override for the children. Absent inherits the parent
+   * runtime's posture — a fork never silently widens or drops it.
+   */
+  autoPause?: boolean;
+  /** Idle window override for the children, same inheritance rule. */
+  idlePauseSeconds?: number;
 }
 
 /** Callbacks that stream a command's output as it runs. */
@@ -494,6 +515,8 @@ export class Runtimes extends APIResource {
     if (lifetime !== undefined) body['timeout'] = lifetime;
     if (options.envVars !== undefined) body['env_vars'] = options.envVars;
     if (options.metadata !== undefined) body['metadata'] = options.metadata;
+    if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
+    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
     if (options.internetAccess !== undefined) body['internet_access'] = options.internetAccess;
     if (options.agentId !== undefined) {
       throw new GravixLayerInvalidArgumentError(
@@ -514,6 +537,8 @@ export class Runtimes extends APIResource {
     }
     if (options.wait !== undefined) body['wait'] = options.wait;
     if (options.mcp !== undefined) body['mcp'] = options.mcp;
+    if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
+    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
 
     // Restoring a snapshot boots a guest, which needs a longer budget than the
     // default. An explicit requestTimeoutMs still wins.
@@ -634,6 +659,39 @@ export class Runtimes extends APIResource {
     );
   }
 
+  /**
+   * Update a running runtime's idle auto-pause configuration. At least one
+   * field is required; an unset field keeps its current value. The new
+   * posture takes effect on the next sweep cycle.
+   */
+  async setIdleConfig(
+    runtimeId: string,
+    config: { autoPause?: boolean; idlePauseSeconds?: number },
+    options: RequestOptions = {},
+  ): Promise<RuntimeIdleResponse> {
+    assertRuntimeId(runtimeId);
+    if (config.autoPause === undefined && config.idlePauseSeconds === undefined) {
+      throw new GravixLayerInvalidArgumentError(
+        'at least one of autoPause or idlePauseSeconds is required.',
+      );
+    }
+    const body: Record<string, unknown> = {};
+    if (config.autoPause !== undefined) body['auto_pause'] = config.autoPause;
+    if (config.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = config.idlePauseSeconds;
+
+    return parseRuntimeIdleResponse(
+      asRecord(
+        await this.http.request({
+          method: 'POST',
+          path: `runtime/${runtimeId}/idle`,
+          service: SERVICES.agents,
+          body,
+          options,
+        }),
+      ),
+    );
+  }
+
   /** Sample a runtime's current CPU, memory, disk, and network usage. */
   async getMetrics(runtimeId: string, options: RequestOptions = {}): Promise<RuntimeMetrics> {
     assertRuntimeId(runtimeId);
@@ -718,6 +776,8 @@ export class Runtimes extends APIResource {
     if (options.name !== undefined) body['name'] = options.name;
     if (options.envVars !== undefined) body['env_vars'] = options.envVars;
     if (options.metadata !== undefined) body['metadata'] = options.metadata;
+    if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
+    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
 
     const transport = requestOptions(options);
     if (transport.requestTimeoutMs === undefined) transport.requestTimeoutMs = FORK_TIMEOUT_MS;

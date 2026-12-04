@@ -36,6 +36,7 @@ import {
   type RuntimeInfo,
   type RuntimeLiveMetrics,
   type RuntimeMetrics,
+  type RuntimeIdleResponse,
   type RuntimeTimeoutResponse,
   type SetPermissionsResponse,
   type SSHInfo,
@@ -232,6 +233,18 @@ export class Runtime {
     return this.state.walletPaused;
   }
 
+  get autoPause(): boolean | undefined {
+    return this.state.autoPause;
+  }
+
+  get idlePauseSeconds(): number | undefined {
+    return this.state.idlePauseSeconds;
+  }
+
+  get idlePaused(): boolean | undefined {
+    return this.state.idlePaused;
+  }
+
   /** The full cached snapshot of the runtime's state. */
   get info(): RuntimeInfo {
     return this.state;
@@ -323,6 +336,17 @@ export class Runtime {
   /** Change how long the runtime may keep running. */
   async setTimeout(timeout: number, options: RequestOptions = {}): Promise<RuntimeTimeoutResponse> {
     return this.runtimes.setTimeout(this.requireAlive(), timeout, options);
+  }
+
+  /**
+   * Update this runtime's idle auto-pause configuration. At least one field
+   * is required; an unset field keeps its current value.
+   */
+  async setIdleConfig(
+    config: { autoPause?: boolean; idlePauseSeconds?: number },
+    options: RequestOptions = {},
+  ): Promise<RuntimeIdleResponse> {
+    return this.runtimes.setIdleConfig(this.requireAlive(), config, options);
   }
 
   /** Sample current CPU, memory, disk, and network usage. */
