@@ -14,6 +14,7 @@ export const SERVICES = {
   deployments: 'v1/deployments',
   identity: 'v1/identity',
   networkPolicies: 'v1/network-policies',
+  domains: 'v1/domains',
 } as const;
 
 export type ServiceName = (typeof SERVICES)[keyof typeof SERVICES];

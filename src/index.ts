@@ -387,6 +387,25 @@ export {
 } from './types/network-policies.js';
 
 // ---------------------------------------------------------------------------
+// Custom domains
+// ---------------------------------------------------------------------------
+
+export { Domains, type DomainTargetOptions, type RouteTargetInput } from './resources/domains.js';
+
+export {
+  DomainState,
+  parseDomainRoute,
+  parseDomainVerification,
+  parseVerifyResult,
+  RouteState,
+  type DnsRecord,
+  type DomainRoute,
+  type DomainVerification,
+  type RouteTarget,
+  type VerifyResult,
+} from './types/domains.js';
+
+// ---------------------------------------------------------------------------
 // Storage mounts
 // ---------------------------------------------------------------------------
 

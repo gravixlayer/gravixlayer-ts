@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Custom domains (`client.domains`): verification challenges with exact
+  DNS instructions (`create` / `list` / `get` / `verify` / `delete`) and
+  the route lifecycle (`attach` / `listRoutes` / `getRoute` / `repoint` /
+  `detach` / `refresh`). `verify` returns `recordsSeen` — the exact TXT
+  records found when verification does not complete — so tenants can debug
+  their own DNS. Targets are a discriminated union (`runtimeId` + `port`
+  for a web service, or `agentId` for an agent endpoint) enforced at
+  compile time, with port range validation before any request; responses
+  parse into typed `DomainVerification` / `DomainRoute` / `DnsRecord`
+  objects.
+
 ## [0.1.59] - 2026-12-04
 
 ### Added
