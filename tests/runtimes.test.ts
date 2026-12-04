@@ -274,8 +274,11 @@ describe('lifecycle', () => {
       jsonResponse({ runtime_id: RUNTIME_ID, status: 'running' }),
     ]);
     await client.runtime.create({
-      template: 'tpl', cloud: 'c', region: 'r',
-      autoPause: false, idlePauseSeconds: 900,
+      template: 'tpl',
+      cloud: 'c',
+      region: 'r',
+      autoPause: false,
+      idlePauseSeconds: 900,
     });
 
     expect(http.jsonBody()).toMatchObject({ auto_pause: false, idle_pause_seconds: 900 });
@@ -294,8 +297,11 @@ describe('lifecycle', () => {
   it('parses idle fields on runtime records', async () => {
     const { client } = testClient([
       jsonResponse({
-        runtime_id: RUNTIME_ID, status: 'paused',
-        auto_pause: true, idle_pause_seconds: 900, idle_paused: true,
+        runtime_id: RUNTIME_ID,
+        status: 'paused',
+        auto_pause: true,
+        idle_pause_seconds: 900,
+        idle_paused: true,
       }),
     ]);
     const info = await client.runtime.get(RUNTIME_ID);
@@ -307,7 +313,11 @@ describe('lifecycle', () => {
 
   it('updates idle config with partial fields', async () => {
     const { client, http } = testClient([
-      jsonResponse({ message: 'Idle configuration updated successfully', auto_pause: false, idle_pause_seconds: 300 }),
+      jsonResponse({
+        message: 'Idle configuration updated successfully',
+        auto_pause: false,
+        idle_pause_seconds: 300,
+      }),
     ]);
     const result = await client.runtime.setIdleConfig(RUNTIME_ID, { autoPause: false });
 

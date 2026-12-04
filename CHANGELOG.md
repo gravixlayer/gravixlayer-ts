@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Idle auto-pause is a first-class runtime lifecycle surface: `create` accepts `autoPause` / `idlePauseSeconds`, `RuntimeInfo` reads back `autoPause` / `idlePauseSeconds` / `idlePaused`, `runtimes.setIdleConfig(runtimeId, { autoPause, idlePauseSeconds })` (and the bound `runtime.setIdleConfig`) updates a live runtime, and fork options accept `autoPause` / `idlePauseSeconds` overrides — absent, children inherit the parent's posture.
+
 ## [0.1.58] - 2026-12-03
 
 ### Added

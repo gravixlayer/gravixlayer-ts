@@ -516,7 +516,8 @@ export class Runtimes extends APIResource {
     if (options.envVars !== undefined) body['env_vars'] = options.envVars;
     if (options.metadata !== undefined) body['metadata'] = options.metadata;
     if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
-    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
+    if (options.idlePauseSeconds !== undefined)
+      body['idle_pause_seconds'] = options.idlePauseSeconds;
     if (options.internetAccess !== undefined) body['internet_access'] = options.internetAccess;
     if (options.agentId !== undefined) {
       throw new GravixLayerInvalidArgumentError(
@@ -538,7 +539,8 @@ export class Runtimes extends APIResource {
     if (options.wait !== undefined) body['wait'] = options.wait;
     if (options.mcp !== undefined) body['mcp'] = options.mcp;
     if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
-    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
+    if (options.idlePauseSeconds !== undefined)
+      body['idle_pause_seconds'] = options.idlePauseSeconds;
 
     // Restoring a snapshot boots a guest, which needs a longer budget than the
     // default. An explicit requestTimeoutMs still wins.
@@ -777,7 +779,8 @@ export class Runtimes extends APIResource {
     if (options.envVars !== undefined) body['env_vars'] = options.envVars;
     if (options.metadata !== undefined) body['metadata'] = options.metadata;
     if (options.autoPause !== undefined) body['auto_pause'] = options.autoPause;
-    if (options.idlePauseSeconds !== undefined) body['idle_pause_seconds'] = options.idlePauseSeconds;
+    if (options.idlePauseSeconds !== undefined)
+      body['idle_pause_seconds'] = options.idlePauseSeconds;
 
     const transport = requestOptions(options);
     if (transport.requestTimeoutMs === undefined) transport.requestTimeoutMs = FORK_TIMEOUT_MS;
