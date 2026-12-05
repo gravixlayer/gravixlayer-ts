@@ -70,6 +70,11 @@ export interface RequestSpec {
   body?: unknown;
   /** Multipart body. Mutually exclusive with `body`. */
   form?: FormData;
+  /**
+   * Raw binary request body, sent as-is. Mutually exclusive with `body`
+   * and `form`; carries its own content type instead of the JSON default.
+   */
+  rawBody?: Uint8Array;
   /** Per-request overrides. */
   options?: RequestOptions;
 }
@@ -336,6 +341,7 @@ export class Transport {
     // credential passes its own `authorization` header on the request.
     if (isAbsoluteUrl(path) && this.isForeign(url, parsedUrl)) delete headers['authorization'];
     if (spec.body !== undefined && !spec.form) headers['content-type'] = 'application/json';
+    if (spec.rawBody !== undefined) headers['content-type'] = 'application/octet-stream';
     if (stream) {
       // Gzip (the default Accept-Encoding on Node fetch) can hold SSE frames
       // until a window fills, which is what makes console output look lagged.
@@ -362,6 +368,7 @@ export class Transport {
         method,
         headers,
         body,
+        rawBody: spec.rawBody,
         form: spec.form,
         stream,
         timeout,
@@ -384,13 +391,14 @@ export class Transport {
     method: string;
     headers: Record<string, string>;
     body: string | undefined;
+    rawBody: Uint8Array | undefined;
     form: FormData | undefined;
     stream: boolean;
     timeout: number;
     maxRetries: number;
     userSignal: AbortSignal | undefined;
   }): Promise<Reply> {
-    const { url, parsedUrl, method, headers, body, form, stream, timeout, maxRetries, userSignal } =
+    const { url, parsedUrl, method, headers, body, rawBody, form, stream, timeout, maxRetries, userSignal } =
       args;
     let lastError: unknown;
 
@@ -444,7 +452,7 @@ export class Transport {
         parsedUrl,
         method,
         headers,
-        body,
+        body: rawBody ?? body,
         form,
         signal: controller.signal,
         stream,

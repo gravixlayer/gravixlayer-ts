@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Performance
+- File uploads are raw streaming now: `file.upload` / `uploadFile` send payload bytes directly as the request body instead of a multipart frame.
+- Bulk transfers route to HTTP/1.1: request bodies at or above 1 MiB and downloads of any size bypass the multiplexed lanes — per-frame overhead caps bulk transfers well below what streaming h1 sustains (measured 63.5 vs 90.6 MiB/s on the same path), while small control operations keep the lanes.
+- Whole-file downloads parallelize: `file.download` probes with the first range, pins the exact size with one metadata call only when the probe comes back full, fetches the remaining exact ranges four ways concurrently, and assembles in order. Small files still complete in a single round trip; explicit `offset`/`length` reads are unchanged. Measured against production: 512 MiB downloads at 80-92 MiB/s versus the ~55 MiB/s single-stream ceiling, checksum-verified.
+
+
 ### Added
 
 - Custom domains (`client.domains`): verification challenges with exact

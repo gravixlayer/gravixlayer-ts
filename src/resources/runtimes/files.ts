@@ -5,13 +5,13 @@
  * within the guest, and the guest's default working directory is `/workspace`.
  */
 
-import { fromBase64, utf8Encode, type BinaryLike } from '../../core/binary.js';
+import { fromBase64, toBytes, utf8Encode, type BinaryLike } from '../../core/binary.js';
 import { GravixLayerError, GravixLayerInvalidArgumentError } from '../../core/errors.js';
 import { asRecord, bool, optNum, optStr, parseList, str } from '../../core/parse.js';
 import { iterSSEJson } from '../../core/sse.js';
 import type { RequestOptions } from '../../core/transport.js';
 import { SERVICES } from '../../core/url.js';
-import { basename, formatMode, toBlob, type FileMode } from '../../core/uploads.js';
+import { basename, formatMode, type FileMode } from '../../core/uploads.js';
 import {
   assertNonEmpty,
   assertPath,
@@ -70,6 +70,14 @@ const UPLOAD_CHUNK_BYTES = 64 * 1024 * 1024;
  * callers own the range and are served by one request.
  */
 const DOWNLOAD_CHUNK_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Parallel range width for whole-file downloads. Ranges are absolute, so
+ * concurrent readers never interfere; wide parallelism is what fills a
+ * long-fat pipe a single stream cannot. Four lanes is the point past
+ * which measured aggregate throughput stops growing.
+ */
+const DOWNLOAD_PARALLEL_STREAMS = 4;
 
 /** One file in a batch write. */
 export interface WriteEntry {
@@ -231,6 +239,18 @@ function requestOptions(options: RequestOptions): RequestOptions {
  * Reached through `client.runtime.file` or, with the runtime already bound,
  * through `sandbox.file`.
  */
+/** Concatenate parts in order into one contiguous buffer. */
+function joinBytes(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0]!;
+  const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    joined.set(part, at);
+    at += part.length;
+  }
+  return joined;
+}
+
 export class RuntimeFile extends APIResource {
   /**
    * Read a text file.
@@ -370,10 +390,10 @@ export class RuntimeFile extends APIResource {
   /**
    * Upload binary or text content to a path.
    *
-   * Unlike {@link write}, this streams the body as multipart form data, which
-   * makes it the right choice for binary files and large payloads. A payload
-   * larger than the per-request part cap is split into sequential appended
-   * requests and still lands as one file.
+   * Bytes stream as the raw request body — no multipart framing and no
+   * per-part buffering at any hop. A payload larger than the per-request
+   * part cap is split into sequential appended requests and still lands as
+   * one file.
    */
   async upload(
     runtimeId: string,
@@ -385,18 +405,20 @@ export class RuntimeFile extends APIResource {
     assertPath(path);
 
     const name = basename(path);
-    const blob = await toBlob(data);
+    const bytes = await toBytes(data);
 
     const query: Record<string, string> = { path };
     if (options.user !== undefined) query['username'] = options.user;
     if (options.mode !== undefined) query['mode'] = formatMode(options.mode);
 
-    const chunks = Math.max(1, Math.ceil(blob.size / UPLOAD_CHUNK_BYTES));
+    const chunks = Math.max(1, Math.ceil(bytes.length / UPLOAD_CHUNK_BYTES));
     let result: WriteResult | undefined;
     for (let index = 0; index < chunks; index += 1) {
-      const part = blob.slice(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
-      const form = new FormData();
-      form.append('file', part, name);
+      // `subarray` is a zero-copy view — chunking never duplicates the payload.
+      const part =
+        chunks === 1
+          ? bytes
+          : bytes.subarray(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
 
       // The first chunk honors the caller's append flag; every later chunk
       // must extend what the previous one wrote.
@@ -406,10 +428,10 @@ export class RuntimeFile extends APIResource {
 
       const body = await this.http.request<unknown>({
         method: 'POST',
-        path: `runtime/${runtimeId}/files`,
+        path: `runtime/${runtimeId}/upload`,
         service: SERVICES.agents,
         query: chunkQuery,
-        form,
+        rawBody: part,
         options: requestOptions(options),
       });
 
@@ -417,11 +439,11 @@ export class RuntimeFile extends APIResource {
       // The number of bytes sent is known here, so it is reported even when
       // the response omits it.
       result = record
-        ? { ...parseWriteResult(record), size: blob.size }
-        : { path, name, type: 'file', size: blob.size };
+        ? { ...parseWriteResult(record), size: bytes.length }
+        : { path, name, type: 'file', size: bytes.length };
     }
 
-    return result ?? { path, name, type: 'file', size: blob.size };
+    return result ?? { path, name, type: 'file', size: bytes.length };
   }
 
   /**
@@ -806,11 +828,13 @@ export class RuntimeFile extends APIResource {
   }
 
   /**
-   * Upload through the legacy single-file endpoint.
+   * Upload through the streaming single-file endpoint.
    *
-   * A payload larger than the per-request part cap is split into sequential
-   * appended requests, the same way {@link upload} handles it — each chunk
-   * names the same destination, so the server resolves the same file.
+   * Bytes stream as the raw request body — no multipart framing and no
+   * per-part buffering at any hop. A payload larger than the per-request
+   * part cap is split into sequential appended requests, the same way
+   * {@link upload} handles it — each chunk names the same destination, so
+   * the server resolves the same file.
    */
   async uploadFile(
     runtimeId: string,
@@ -820,25 +844,27 @@ export class RuntimeFile extends APIResource {
   ): Promise<FileUploadResponse> {
     assertRuntimeId(runtimeId);
 
-    const name = path ? basename(path) : 'upload';
-    const blob = await toBlob(data);
-    const chunks = Math.max(1, Math.ceil(blob.size / UPLOAD_CHUNK_BYTES));
+    const bytes = await toBytes(data);
+    const chunks = Math.max(1, Math.ceil(bytes.length / UPLOAD_CHUNK_BYTES));
 
     let response: FileUploadResponse | undefined;
     for (let index = 0; index < chunks; index += 1) {
-      const part = blob.slice(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
-      const form = new FormData();
-      form.append('file', part, name);
-      if (path !== undefined) form.append('path', path);
+      // `subarray` is a zero-copy view — chunking never duplicates the payload.
+      const part =
+        chunks === 1
+          ? bytes
+          : bytes.subarray(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
       // Every chunk after the first extends the file the previous one wrote.
-      const query = index === 0 ? undefined : { append: 'true' };
+      const query: Record<string, string> = {};
+      if (path !== undefined) query['path'] = path;
+      if (index > 0) query['append'] = 'true';
 
       const body = asRecord(
         await this.http.request({
           method: 'POST',
           path: `runtime/${runtimeId}/upload`,
           service: SERVICES.agents,
-          form,
+          rawBody: part,
           query,
           options: requestOptions(options),
         }),
@@ -890,29 +916,68 @@ export class RuntimeFile extends APIResource {
     // the ceiling, so a short page can only mean the file ended.
     let remaining = options.length !== undefined && options.length > 0 ? options.length : undefined;
 
-    const parts: Uint8Array[] = [];
-    let offset = start;
-    for (;;) {
-      const want =
-        remaining === undefined ? DOWNLOAD_CHUNK_BYTES : Math.min(remaining, DOWNLOAD_CHUNK_BYTES);
-      const part = await get(offset, want);
-      parts.push(part);
-      offset += part.length;
-      if (remaining !== undefined) {
+    if (remaining !== undefined) {
+      const parts: Uint8Array[] = [];
+      let offset = start;
+      for (;;) {
+        const want = Math.min(remaining, DOWNLOAD_CHUNK_BYTES);
+        const part = await get(offset, want);
+        parts.push(part);
+        offset += part.length;
         remaining -= part.length;
         if (remaining <= 0) break;
+        if (part.length < want) break;
       }
-      if (part.length < want) break;
+      if (parts.length === 1) return parts[0]!;
+      return joinBytes(parts);
     }
-    if (parts.length === 1) return parts[0]!;
 
-    const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
-    let at = 0;
-    for (const part of parts) {
-      joined.set(part, at);
-      at += part.length;
+    // Whole-file read. The first chunk is the probe: a short read ends the
+    // file in one round trip — the exact small-file cost the serial loop
+    // always paid. A full chunk means the file is large, so one stat pins
+    // the exact size and the remaining ranges are exact: no speculative
+    // reads, no termination guessing. Ranges are absolute, so concurrent
+    // readers never interfere and ordered assembly is trivially correct.
+    // Parallelism is what fills a long-fat pipe a single stream cannot.
+    const first = await get(start, DOWNLOAD_CHUNK_BYTES);
+    if (first.length < DOWNLOAD_CHUNK_BYTES) return first;
+
+    let size: number | undefined;
+    try {
+      const info = await this.getInfo(runtimeId, path, options);
+      if (info.exists && info.info !== undefined && !info.info.isDir) size = info.info.size;
+    } catch {
+      size = undefined;
     }
-    return joined;
+
+    if (size === undefined || size < start + first.length) {
+      // No size — or a stat inconsistent with what the probe already read,
+      // as virtual filesystems report size 0 for files that yield content:
+      // serial paging for the remainder rather than trusting a size that
+      // cannot be true.
+      const parts: Uint8Array[] = [first];
+      let offset = start + first.length;
+      for (;;) {
+        const part = await get(offset, DOWNLOAD_CHUNK_BYTES);
+        parts.push(part);
+        offset += part.length;
+        if (part.length < DOWNLOAD_CHUNK_BYTES) break;
+      }
+      return joinBytes(parts);
+    }
+
+    const ranges: Array<[number, number]> = [];
+    for (let at = start + first.length; at < size; at += DOWNLOAD_CHUNK_BYTES) {
+      ranges.push([at, Math.min(DOWNLOAD_CHUNK_BYTES, size - at)]);
+    }
+    const rest: Uint8Array[] = [];
+    for (let i = 0; i < ranges.length; i += DOWNLOAD_PARALLEL_STREAMS) {
+      const batch = await Promise.all(
+        ranges.slice(i, i + DOWNLOAD_PARALLEL_STREAMS).map(([at, len]) => get(at, len)),
+      );
+      rest.push(...batch);
+    }
+    return joinBytes([first, ...rest]);
   }
 
   /** Download a file and decode it as UTF-8 text. */

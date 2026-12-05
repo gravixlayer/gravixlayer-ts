@@ -100,6 +100,22 @@ export interface NativeNodeFetch {
  */
 const H1_CONNECTIONS = 16;
 
+/**
+ * Bulk endpoints move payload bytes in either direction. h2's per-frame
+ * overhead caps large transfers well below what h1 streaming sustains — a
+ * measured 63.5 vs 90.6 MiB/s on the same chain — so bulk rides h1 while
+ * small control operations keep the multiplexed lanes. A GET carries no
+ * request body, so the download endpoint is recognized by its path.
+ */
+const H1_BODY_BYTES = 1024 * 1024;
+
+function isBulkTransfer(request: WireRequest): boolean {
+  if (request.body instanceof Uint8Array && request.body.byteLength >= H1_BODY_BYTES) {
+    return true;
+  }
+  return request.method === 'GET' && new URL(request.url).pathname.endsWith('/download');
+}
+
 /** First TCP keep-alive probe. */
 const TCP_KEEPALIVE_DELAY_MS = 15_000;
 
@@ -1096,7 +1112,7 @@ export function createNativeNodeFetch(options: NativeNodeFetchOptions = {}): Nat
   const dispatch: Dispatch = (request) => {
     if (closed) return Promise.reject(closedError());
     const url = request.parsedUrl ?? new URL(request.url);
-    if (http2Wanted && url.protocol === 'https:' && !pool.h1Only.has(url.origin)) {
+    if (http2Wanted && url.protocol === 'https:' && !pool.h1Only.has(url.origin) && !isBulkTransfer(request)) {
       // Warm path: an already-open lane goes straight to the stream write.
       // Returning the dispatch promise rather than `await`ing it keeps the
       // resolved-promise hops a burst would otherwise pay per request.

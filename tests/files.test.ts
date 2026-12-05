@@ -35,6 +35,14 @@ async function formParts(body: unknown): Promise<{ names: string[]; contents: st
   return { names, contents };
 }
 
+
+/** Read a raw upload body as text — the streaming path sends bare bytes. */
+async function rawText(body: unknown): Promise<string> {
+  if (body instanceof Uint8Array) return new TextDecoder().decode(body);
+  if (typeof body === 'string') return body;
+  throw new Error('The request body was not raw bytes.');
+}
+
 /** The destination an upload asked for, read back off the query string. */
 function uploadedPath(request: CapturedRequest): string {
   return new URL(request.url).searchParams.get('path') ?? '';
@@ -62,6 +70,24 @@ function rangedFile(data: Uint8Array) {
     const length = query.get('length');
     const end = length === null ? data.length : Math.min(data.length, offset + Number(length));
     return bytesResponse(data.subarray(Math.min(offset, data.length), end));
+  };
+}
+
+/**
+ * A file server in miniature: routes the info POST to stat metadata and
+ * the download GET to ranged bytes — the shape the parallel downloader
+ * drives against the real API.
+ */
+function fileServer(data: Uint8Array) {
+  const ranged = rangedFile(data);
+  return (attempt: number, request: CapturedRequest): Response => {
+    if (new URL(request.url).pathname.endsWith('/files/info')) {
+      return jsonResponse({
+        exists: true,
+        info: { name: 'file', size: data.length, is_dir: false },
+      });
+    }
+    return ranged(attempt, request);
   };
 }
 
@@ -128,7 +154,7 @@ describe('read and write', () => {
       'x'.repeat(1024 * 1024 - 1),
     );
 
-    expect(http.last().url).toContain('/files');
+    expect(http.last().url).toContain('/upload');
     expect(http.last().url).not.toContain('/files/write');
     expect(uploadedPath(http.last())).toBe('/big.txt');
     expect(result.bytesWritten).toBe(1024 * 1024 - 1);
@@ -202,7 +228,7 @@ describe('read and write', () => {
 });
 
 describe('uploads', () => {
-  it('sends one file as multipart with the path in the query', async () => {
+  it('sends one file as raw bytes with the path in the query', async () => {
     const { client, http } = testClient([
       jsonResponse([{ path: '/workspace/data.bin', name: 'data.bin', type: 'file' }]),
     ]);
@@ -217,10 +243,9 @@ describe('uploads', () => {
     expect(query.get('path')).toBe('/workspace/data.bin');
     expect(query.get('username')).toBe('root');
     expect(query.get('mode')).toBe('0600');
-    expect(http.last().headers['content-type']).toBeUndefined();
+    expect(http.last().headers['content-type']).toBe('application/octet-stream');
 
-    const { names } = await formParts(http.last().body);
-    expect(names).toEqual(['data.bin']);
+    expect(await rawText(http.last().body)).toBe('\x01\x02\x03');
     expect(result.path).toBe('/workspace/data.bin');
   });
 
@@ -286,9 +311,7 @@ describe('uploads', () => {
     ]);
     expect(result.partialFailure).toBe(false);
 
-    const { names, contents } = await formParts(http.requests[0]?.body);
-    expect(names).toEqual(['a.txt']);
-    expect(contents).toEqual(['first']);
+    expect(await rawText(http.requests[0]?.body)).toBe('first');
   });
 
   it('applies the mode and owner an entry carries', async () => {
@@ -386,19 +409,22 @@ describe('uploads', () => {
     expect(result).toEqual(new Uint8Array([101]));
   });
 
-  it('pages a whole-file download past the response cap', async () => {
+  it('downloads a large whole file as a probe plus exact parallel ranges', async () => {
     const chunk = 64 * 1024 * 1024;
     const data = new Uint8Array(chunk + 8).fill(1);
     data[data.length - 1] = 7;
-    const { client, http } = testClient([rangedFile(data)]);
+    const { client, http } = testClient([fileServer(data)]);
 
     const result = await client.runtime.file.download(RUNTIME_ID, '/big.bin');
 
-    expect(http.requests).toHaveLength(2);
+    // One probe chunk, one stat, one exact range covering the tail.
+    expect(http.requests).toHaveLength(3);
     expect(http.query(0).get('length')).toBe(String(chunk));
     expect(http.query(0).get('offset')).toBeNull();
-    expect(http.query(1).get('offset')).toBe(String(chunk));
-    expect(http.query(1).get('length')).toBe(String(chunk));
+    expect(http.requests[1]!.url).toContain('/files/info');
+    // The final range covers exactly the bytes past the probe chunk.
+    expect(http.query(2).get('offset')).toBe(String(chunk));
+    expect(http.query(2).get('length')).toBe('8');
     expect(Buffer.compare(Buffer.from(result), Buffer.from(data))).toBe(0);
   });
 
@@ -456,14 +482,18 @@ describe('uploads', () => {
     expect(Buffer.compare(Buffer.from(result), Buffer.from(data))).toBe(0);
   });
 
-  it('pages past an exact chunk boundary until the empty tail', async () => {
+  it('reads an exact chunk multiple exactly, with no wasted tail probe', async () => {
     const chunk = 64 * 1024 * 1024;
     const data = new Uint8Array(2 * chunk).fill(3);
-    const { client, http } = testClient([rangedFile(data)]);
+    const { client, http } = testClient([fileServer(data)]);
 
     const result = await client.runtime.file.download(RUNTIME_ID, '/edge.bin');
 
+    // Probe chunk, stat, exactly one remaining range — exact sizing means
+    // the empty terminal read the serial loop needed simply does not exist.
     expect(http.requests).toHaveLength(3);
+    expect(http.query(2).get('offset')).toBe(String(chunk));
+    expect(http.query(2).get('length')).toBe(String(chunk));
     expect(Buffer.compare(Buffer.from(result), Buffer.from(data))).toBe(0);
   });
 
@@ -483,9 +513,8 @@ describe('uploads', () => {
     const result = await client.runtime.file.uploadFile(RUNTIME_ID, 'hi', '/tmp/a.txt');
 
     expect(http.last().url).toContain('/upload');
-    const { names, contents } = await formParts(http.last().body);
-    expect(names).toEqual(['a.txt']);
-    expect(contents).toContain('/tmp/a.txt');
+    expect(new URL(http.last().url).searchParams.get('path')).toBe('/tmp/a.txt');
+    expect(await rawText(http.last().body)).toBe('hi');
     expect(result.size).toBe(2);
   });
 
@@ -500,13 +529,12 @@ describe('uploads', () => {
     expect(new URL(http.requests[0]!.url).searchParams.get('append')).toBeNull();
     expect(new URL(http.requests[1]!.url).searchParams.get('append')).toBe('true');
     for (const request of http.requests) {
-      expect(request.url).toContain('/files');
+      expect(request.url).toContain('/upload');
       expect(uploadedPath(request)).toBe('/big.bin');
     }
-    const first = await formParts(http.requests[0]!.body);
-    const second = await formParts(http.requests[1]!.body);
-    expect(first.contents[0]).toHaveLength(chunk);
-    expect(second.contents[0]).toHaveLength(8);
+    // Raw streaming carries no multipart envelope: the body is exactly the part bytes.
+    expect((http.requests[0]!.body as Uint8Array)).toHaveLength(chunk);
+    expect((http.requests[1]!.body as Uint8Array)).toHaveLength(8);
     expect(result.size).toBe(chunk + 8);
   });
 
@@ -535,7 +563,7 @@ describe('uploads', () => {
 
     expect(http.requests).toHaveLength(2);
     for (const request of http.requests) {
-      expect(request.url).toContain('/files');
+      expect(request.url).toContain('/upload');
       expect(request.url).not.toContain('/files/write');
     }
     expect(new URL(http.requests[1]!.url).searchParams.get('append')).toBe('true');
