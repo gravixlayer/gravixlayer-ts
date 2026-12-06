@@ -1112,7 +1112,12 @@ export function createNativeNodeFetch(options: NativeNodeFetchOptions = {}): Nat
   const dispatch: Dispatch = (request) => {
     if (closed) return Promise.reject(closedError());
     const url = request.parsedUrl ?? new URL(request.url);
-    if (http2Wanted && url.protocol === 'https:' && !pool.h1Only.has(url.origin) && !isBulkTransfer(request)) {
+    if (
+      http2Wanted &&
+      url.protocol === 'https:' &&
+      !pool.h1Only.has(url.origin) &&
+      !isBulkTransfer(request)
+    ) {
       // Warm path: an already-open lane goes straight to the stream write.
       // Returning the dispatch promise rather than `await`ing it keeps the
       // resolved-promise hops a burst would otherwise pay per request.

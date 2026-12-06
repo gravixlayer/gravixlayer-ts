@@ -398,8 +398,19 @@ export class Transport {
     maxRetries: number;
     userSignal: AbortSignal | undefined;
   }): Promise<Reply> {
-    const { url, parsedUrl, method, headers, body, rawBody, form, stream, timeout, maxRetries, userSignal } =
-      args;
+    const {
+      url,
+      parsedUrl,
+      method,
+      headers,
+      body,
+      rawBody,
+      form,
+      stream,
+      timeout,
+      maxRetries,
+      userSignal,
+    } = args;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {

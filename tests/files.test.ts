@@ -18,24 +18,6 @@ import {
   type MockFetch,
 } from './helpers.js';
 
-/** Pull the parts out of a multipart body the SDK built. */
-async function formParts(body: unknown): Promise<{ names: string[]; contents: string[] }> {
-  if (!(body instanceof FormData)) throw new Error('The request body was not multipart.');
-
-  const names: string[] = [];
-  const contents: string[] = [];
-  for (const [, value] of body.entries()) {
-    if (value instanceof File) {
-      names.push(value.name);
-      contents.push(await value.text());
-    } else {
-      contents.push(String(value));
-    }
-  }
-  return { names, contents };
-}
-
-
 /** Read a raw upload body as text — the streaming path sends bare bytes. */
 async function rawText(body: unknown): Promise<string> {
   if (body instanceof Uint8Array) return new TextDecoder().decode(body);
@@ -178,7 +160,13 @@ describe('read and write', () => {
   });
 
   it('parallelizes large whole-file uploads into positioned disjoint ranges', async () => {
-    const { client, http } = testClient([echoUpload, echoUpload, echoUpload, echoUpload, echoUpload]);
+    const { client, http } = testClient([
+      echoUpload,
+      echoUpload,
+      echoUpload,
+      echoUpload,
+      echoUpload,
+    ]);
     const size = 64 * 1024 * 1024 + 8;
     const payload = new Uint8Array(size);
     for (let i = 0; i < size; i += 1) payload[i] = (i * 7 + 13) % 251;
@@ -194,16 +182,16 @@ describe('read and write', () => {
     );
     // The first range carries neither offset nor append — the plain
     // truncate-and-create write; later ranges carry exactly their position.
-    expect(new URL(ordered[0].url).searchParams.get('offset')).toBeNull();
-    expect(new URL(ordered[0].url).searchParams.get('append')).toBeNull();
+    expect(new URL(ordered[0]!.url).searchParams.get('offset')).toBeNull();
+    expect(new URL(ordered[0]!.url).searchParams.get('append')).toBeNull();
     const reassembled: number[] = [];
     for (let index = 0; index < ordered.length; index += 1) {
-      const params = new URL(ordered[index].url).searchParams;
+      const params = new URL(ordered[index]!.url).searchParams;
       if (index > 0) {
         expect(Number(params.get('offset'))).toBe(index * rangeBytes);
         expect(params.get('append')).toBeNull();
       }
-      const body = ordered[index].body as Uint8Array;
+      const body = ordered[index]!.body as Uint8Array;
       for (const byte of body) reassembled.push(byte);
     }
     // Disjoint ranges concatenated in offset order are the exact payload —
@@ -216,7 +204,9 @@ describe('read and write', () => {
   it('keeps appends serial and unpositioned even when large', async () => {
     const { client, http } = testClient([echoUpload, echoUpload]);
     const size = 64 * 1024 * 1024 + 8;
-    await client.runtime.file.upload(RUNTIME_ID, '/big.log', new Uint8Array(size), { append: true });
+    await client.runtime.file.upload(RUNTIME_ID, '/big.log', new Uint8Array(size), {
+      append: true,
+    });
 
     expect(http.requests.length).toBe(2);
     for (const request of http.requests) {
@@ -228,7 +218,11 @@ describe('read and write', () => {
 
   it('keeps uploads below the parallel threshold serial', async () => {
     const { client, http } = testClient([echoUpload]);
-    await client.runtime.file.upload(RUNTIME_ID, '/small.bin', new Uint8Array(16 * 1024 * 1024 - 1));
+    await client.runtime.file.upload(
+      RUNTIME_ID,
+      '/small.bin',
+      new Uint8Array(16 * 1024 * 1024 - 1),
+    );
 
     expect(http.requests.length).toBe(1);
     expect(new URL(http.last().url).searchParams.get('offset')).toBeNull();

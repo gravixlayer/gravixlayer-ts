@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.60]
+## [0.1.60] - 2026-12-06
 
 ### Performance
 - Large whole-file uploads parallelize: `file.upload` with a payload of 16 MiB or more writes disjoint absolute ranges four ways concurrently — the first range lands serially so no writer races the file's creation, every later range carries its own position, completion order is irrelevant because the ranges never overlap, and retrying a range is idempotent because an absolute write always lands the same bytes. Range sizing is `min(64 MiB, size/4)` so mid-large files use the full writer count. Appending keeps its exact serial shape, and small uploads stay a single round trip unchanged.
@@ -908,7 +908,8 @@ First release. Full coverage of the GravixLayer API.
   `trace`, `traced`, and `runtimeSpan` helpers, active only when
   `@opentelemetry/api` is installed and telemetry is enabled.
 
-[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.59...HEAD
+[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.60...HEAD
+[0.1.60]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.60
 [0.1.59]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.59
 [0.1.57]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.57
 [0.1.56]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.56
