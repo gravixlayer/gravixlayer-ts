@@ -177,6 +177,63 @@ describe('read and write', () => {
     expect(new URL(http.last().url).searchParams.get('append')).toBe('true');
   });
 
+  it('parallelizes large whole-file uploads into positioned disjoint ranges', async () => {
+    const { client, http } = testClient([echoUpload, echoUpload, echoUpload, echoUpload, echoUpload]);
+    const size = 64 * 1024 * 1024 + 8;
+    const payload = new Uint8Array(size);
+    for (let i = 0; i < size; i += 1) payload[i] = (i * 7 + 13) % 251;
+    const result = await client.runtime.file.upload(RUNTIME_ID, '/big.bin', payload);
+
+    const rangeBytes = Math.min(64 * 1024 * 1024, Math.ceil(size / 4));
+    const ranges = Math.ceil(size / rangeBytes);
+    expect(http.requests.length).toBe(ranges);
+    const ordered = [...http.requests].sort(
+      (a, b) =>
+        Number(new URL(a.url).searchParams.get('offset') ?? 0) -
+        Number(new URL(b.url).searchParams.get('offset') ?? 0),
+    );
+    // The first range carries neither offset nor append — the plain
+    // truncate-and-create write; later ranges carry exactly their position.
+    expect(new URL(ordered[0].url).searchParams.get('offset')).toBeNull();
+    expect(new URL(ordered[0].url).searchParams.get('append')).toBeNull();
+    const reassembled: number[] = [];
+    for (let index = 0; index < ordered.length; index += 1) {
+      const params = new URL(ordered[index].url).searchParams;
+      if (index > 0) {
+        expect(Number(params.get('offset'))).toBe(index * rangeBytes);
+        expect(params.get('append')).toBeNull();
+      }
+      const body = ordered[index].body as Uint8Array;
+      for (const byte of body) reassembled.push(byte);
+    }
+    // Disjoint ranges concatenated in offset order are the exact payload —
+    // the composition invariant parallel upload relies on.
+    expect(reassembled.length).toBe(size);
+    for (let i = 0; i < size; i += 4096) expect(reassembled[i]).toBe(payload[i]);
+    expect(result.size).toBe(size);
+  });
+
+  it('keeps appends serial and unpositioned even when large', async () => {
+    const { client, http } = testClient([echoUpload, echoUpload]);
+    const size = 64 * 1024 * 1024 + 8;
+    await client.runtime.file.upload(RUNTIME_ID, '/big.log', new Uint8Array(size), { append: true });
+
+    expect(http.requests.length).toBe(2);
+    for (const request of http.requests) {
+      const params = new URL(request.url).searchParams;
+      expect(params.get('append')).toBe('true');
+      expect(params.get('offset')).toBeNull();
+    }
+  });
+
+  it('keeps uploads below the parallel threshold serial', async () => {
+    const { client, http } = testClient([echoUpload]);
+    await client.runtime.file.upload(RUNTIME_ID, '/small.bin', new Uint8Array(16 * 1024 * 1024 - 1));
+
+    expect(http.requests.length).toBe(1);
+    expect(new URL(http.last().url).searchParams.get('offset')).toBeNull();
+  });
+
   it('keeps at-threshold content on the JSON path', async () => {
     const { client, http } = testClient([jsonResponse({ message: 'written', bytes_written: 3 })]);
     await client.runtime.file.write(RUNTIME_ID, '/a.txt', 'x'.repeat(1024 * 1024 - 2));
@@ -518,31 +575,45 @@ describe('uploads', () => {
     expect(result.size).toBe(2);
   });
 
-  it('splits an oversized upload into sequential appended parts', async () => {
+  it('splits an oversized upload into parallel positioned ranges', async () => {
     const { client, http } = testClient([echoUpload]);
-    const chunk = 64 * 1024 * 1024;
+    const size = 64 * 1024 * 1024 + 8;
     // Bytes below 0x80 keep text() length equal to byte length.
-    const data = new Uint8Array(chunk + 8).fill(1);
+    const data = new Uint8Array(size).fill(1);
     const result = await client.runtime.file.upload(RUNTIME_ID, '/big.bin', data);
 
-    expect(http.requests).toHaveLength(2);
-    expect(new URL(http.requests[0]!.url).searchParams.get('append')).toBeNull();
-    expect(new URL(http.requests[1]!.url).searchParams.get('append')).toBe('true');
+    const rangeBytes = Math.min(64 * 1024 * 1024, Math.ceil(size / 4));
+    const ranges = Math.ceil(size / rangeBytes);
+    expect(http.requests).toHaveLength(ranges);
+    const ordered = [...http.requests].sort(
+      (a, b) =>
+        Number(new URL(a.url).searchParams.get('offset') ?? 0) -
+        Number(new URL(b.url).searchParams.get('offset') ?? 0),
+    );
+    expect(new URL(ordered[0]!.url).searchParams.get('offset')).toBeNull();
+    expect(new URL(ordered[0]!.url).searchParams.get('append')).toBeNull();
+    for (let index = 1; index < ordered.length; index += 1) {
+      const params = new URL(ordered[index]!.url).searchParams;
+      expect(Number(params.get('offset'))).toBe(index * rangeBytes);
+      expect(params.get('append')).toBeNull();
+    }
     for (const request of http.requests) {
       expect(request.url).toContain('/upload');
       expect(uploadedPath(request)).toBe('/big.bin');
     }
-    // Raw streaming carries no multipart envelope: the body is exactly the part bytes.
-    expect((http.requests[0]!.body as Uint8Array)).toHaveLength(chunk);
-    expect((http.requests[1]!.body as Uint8Array)).toHaveLength(8);
-    expect(result.size).toBe(chunk + 8);
+    // Raw streaming carries no multipart envelope: the body is exactly the
+    // range bytes, and the ranges partition the payload with no overlap.
+    const total = ordered.reduce((sum, request) => sum + (request.body as Uint8Array).length, 0);
+    expect(total).toBe(size);
+    expect(result.size).toBe(size);
   });
 
-  it('keeps a payload exactly at the part size in one request', async () => {
+  it('parallelizes a payload exactly at the part size into quarter ranges', async () => {
     const { client, http } = testClient([echoUpload]);
     await client.runtime.file.upload(RUNTIME_ID, '/exact.bin', new Uint8Array(64 * 1024 * 1024));
 
-    expect(http.requests).toHaveLength(1);
+    // 64 MiB splits into quarter ranges of 16 MiB — the full writer count.
+    expect(http.requests).toHaveLength(4);
     expect(new URL(http.requests[0]!.url).searchParams.get('append')).toBeNull();
   });
 
@@ -561,12 +632,18 @@ describe('uploads', () => {
     const { client, http } = testClient([echoUpload]);
     await client.runtime.file.write(RUNTIME_ID, '/big.txt', 'x'.repeat(64 * 1024 * 1024 + 4));
 
-    expect(http.requests).toHaveLength(2);
+    const size = 64 * 1024 * 1024 + 4;
+    const rangeBytes = Math.min(64 * 1024 * 1024, Math.ceil(size / 4));
+    const ranges = Math.ceil(size / rangeBytes);
+    expect(http.requests).toHaveLength(ranges);
     for (const request of http.requests) {
       expect(request.url).toContain('/upload');
       expect(request.url).not.toContain('/files/write');
     }
-    expect(new URL(http.requests[1]!.url).searchParams.get('append')).toBe('true');
+    const positioned = http.requests.filter(
+      (request) => new URL(request.url).searchParams.get('offset') !== null,
+    );
+    expect(positioned).toHaveLength(ranges - 1);
   });
 
   it('splits the legacy upload endpoint into appended parts too', async () => {

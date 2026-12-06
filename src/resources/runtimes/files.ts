@@ -62,6 +62,11 @@ const WRITE_JSON_MAX_BYTES = 1024 * 1024;
  * the file's byte order, so chunks cannot run concurrently.
  */
 const UPLOAD_CHUNK_BYTES = 64 * 1024 * 1024;
+/** Parallel ranged upload engages only past this size — below it a serial
+ * upload is already at the round-trip floor and splitting buys nothing. */
+const UPLOAD_PARALLEL_MIN_BYTES = 16 * 1024 * 1024;
+/** Bounded writer count — measured aggregate throughput plateaus here. */
+const UPLOAD_PARALLEL_STREAMS = 4;
 
 /**
  * Largest file body a single read/download request returns; the guest
@@ -411,21 +416,10 @@ export class RuntimeFile extends APIResource {
     if (options.user !== undefined) query['username'] = options.user;
     if (options.mode !== undefined) query['mode'] = formatMode(options.mode);
 
-    const chunks = Math.max(1, Math.ceil(bytes.length / UPLOAD_CHUNK_BYTES));
-    let result: WriteResult | undefined;
-    for (let index = 0; index < chunks; index += 1) {
-      // `subarray` is a zero-copy view — chunking never duplicates the payload.
-      const part =
-        chunks === 1
-          ? bytes
-          : bytes.subarray(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
-
-      // The first chunk honors the caller's append flag; every later chunk
-      // must extend what the previous one wrote.
-      const chunkQuery = { ...query };
-      const append = index === 0 ? options.append : true;
-      if (append !== undefined) chunkQuery['append'] = String(append);
-
+    const writePart = async (
+      part: Uint8Array,
+      chunkQuery: Record<string, string>,
+    ): Promise<void> => {
       const body = await this.http.request<unknown>({
         method: 'POST',
         path: `runtime/${runtimeId}/upload`,
@@ -441,6 +435,65 @@ export class RuntimeFile extends APIResource {
       result = record
         ? { ...parseWriteResult(record), size: bytes.length }
         : { path, name, type: 'file', size: bytes.length };
+    };
+    let result: WriteResult | undefined;
+
+    // Large whole-file uploads write disjoint absolute ranges in parallel:
+    // each range is a single request sized well under the server cap, the
+    // first range lands serially so no writer races the file's creation,
+    // and every later range carries its own position — completion order is
+    // irrelevant because the ranges never overlap, and retrying a range is
+    // idempotent because an absolute write always lands the same bytes.
+    // Appending has no stable position to write at, and small payloads are
+    // already a single round trip, so both keep the exact serial shape
+    // they have always had.
+    if (!options.append && bytes.length >= UPLOAD_PARALLEL_MIN_BYTES) {
+      const rangeBytes = Math.min(
+        UPLOAD_CHUNK_BYTES,
+        Math.ceil(bytes.length / UPLOAD_PARALLEL_STREAMS),
+      );
+      const ranges = Math.ceil(bytes.length / rangeBytes);
+      const partAt = (index: number): Uint8Array =>
+        bytes.subarray(index * rangeBytes, Math.min((index + 1) * rangeBytes, bytes.length));
+      const queryAt = (index: number): Record<string, string> => {
+        const chunkQuery = { ...query };
+        if (options.append !== undefined) chunkQuery['append'] = String(false);
+        if (index > 0) chunkQuery['offset'] = String(index * rangeBytes);
+        return chunkQuery;
+      };
+      await writePart(partAt(0), queryAt(0));
+      let next = 1;
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          const index = next;
+          next += 1;
+          if (index >= ranges) return;
+          await writePart(partAt(index), queryAt(index));
+        }
+      };
+      const workers: Promise<void>[] = [];
+      for (let w = 0; w < Math.min(UPLOAD_PARALLEL_STREAMS, ranges - 1); w += 1) {
+        workers.push(worker());
+      }
+      await Promise.all(workers);
+      return result ?? { path, name, type: 'file', size: bytes.length };
+    }
+
+    const chunks = Math.max(1, Math.ceil(bytes.length / UPLOAD_CHUNK_BYTES));
+    for (let index = 0; index < chunks; index += 1) {
+      // `subarray` is a zero-copy view — chunking never duplicates the payload.
+      const part =
+        chunks === 1
+          ? bytes
+          : bytes.subarray(index * UPLOAD_CHUNK_BYTES, (index + 1) * UPLOAD_CHUNK_BYTES);
+
+      // The first chunk honors the caller's append flag; every later chunk
+      // must extend what the previous one wrote.
+      const chunkQuery = { ...query };
+      const append = index === 0 ? options.append : true;
+      if (append !== undefined) chunkQuery['append'] = String(append);
+
+      await writePart(part, chunkQuery);
     }
 
     return result ?? { path, name, type: 'file', size: bytes.length };
