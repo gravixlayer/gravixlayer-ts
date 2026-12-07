@@ -142,8 +142,9 @@ export class Domains extends APIResource {
   }
 
   /**
-   * Withdraw a verification. Live routes on the domain must be detached
-   * first — the API refuses withdrawal otherwise.
+   * Withdraw a verification. Existing routes keep serving — ownership,
+   * once proven and attached, is not hostage to the challenge row — but no
+   * new attaches are admitted until ownership is proven again.
    */
   async delete(verificationId: string, options: RequestOptions = {}): Promise<void> {
     assertNonEmpty(verificationId, 'verificationId');

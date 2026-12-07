@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Corrected the `domains.delete` docstring: withdrawal is unconditional and existing routes keep serving — the previous text claimed the API refuses withdrawal while live routes exist, which no version of the API has ever enforced.
+
 ## [0.1.61]
 
 ### Added
