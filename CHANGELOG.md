@@ -6,10 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-- `download()` gains `wantChecksum` — the server's SHA-256 for integrity verification, composed with `metaOnly` on one query string.
+## [0.1.63] - 2026-12-07
 
 ### Added
+- `download()` gains `wantChecksum` — the server's SHA-256 for integrity verification, composed with `metaOnly` on one query string.
 - Browser platform depth surface: `actionCancel` cooperatively cancels a running command with truthful terminal replay; `fetch` issues HTTP GET through the browser's own network stack; `pauseRules` sets declarative human-handoff triggers; the fingerprint interface accepts the hardware-coherence fields and recording start accepts the packaging format selector.
 - Credential collection (`client.identity.collections`): mint one-time collection links so a human can type portal credentials into the hosted form — values land in a provider without ever crossing the agent's context.
 
@@ -951,7 +951,8 @@ First release. Full coverage of the GravixLayer API.
   `trace`, `traced`, and `runtimeSpan` helpers, active only when
   `@opentelemetry/api` is installed and telemetry is enabled.
 
-[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.60...HEAD
+[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.63...HEAD
+[0.1.63]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.63
 [0.1.60]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.60
 [0.1.59]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.59
 [0.1.57]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.57
