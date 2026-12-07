@@ -168,6 +168,16 @@ export interface BrowserFingerprint {
   geolocationLon?: number;
   geolocationAccuracy?: number;
   mobile?: boolean;
+  /** Hardware coherence block — generated personas draw these as one
+   * correlated tuple; explicit claims override per field. */
+  screenWidth?: number;
+  screenHeight?: number;
+  devicePixelRatio?: number;
+  hardwareConcurrency?: number;
+  deviceMemoryGb?: number;
+  webglVendor?: string;
+  webglRenderer?: string;
+  colorDepth?: number;
 }
 
 /** Options for {@link RuntimeBrowser.open}. */
@@ -180,6 +190,10 @@ export interface BrowserOpenOptions extends RequestOptions {
   url?: string;
   /** `"handoff"` transfers live control to a human when a captcha is detected. */
   captchaPolicy?: 'handoff';
+  /** Arms autonomous captcha solving for the browser's lifetime. The key is
+   * a vault secret reference — never the key material itself. Either a vendor
+   * preset or an explicit endpoint. */
+  captchaSolver?: { keySecretRef: string; vendor?: string; endpoint?: string };
   /** Coherent device persona for the default context. */
   fingerprint?: BrowserFingerprint;
   /** Resource-type blocklist for the browser's lifetime — values from
@@ -258,6 +272,14 @@ function fingerprintBody(f: BrowserFingerprint): Record<string, unknown> {
   if (f.geolocationLon !== undefined) out['geolocation_lon'] = f.geolocationLon;
   if (f.geolocationAccuracy !== undefined) out['geolocation_accuracy'] = f.geolocationAccuracy;
   if (f.mobile !== undefined) out['mobile'] = f.mobile;
+  if (f.screenWidth !== undefined) out['screen_width'] = f.screenWidth;
+  if (f.screenHeight !== undefined) out['screen_height'] = f.screenHeight;
+  if (f.devicePixelRatio !== undefined) out['device_pixel_ratio'] = f.devicePixelRatio;
+  if (f.hardwareConcurrency !== undefined) out['hardware_concurrency'] = f.hardwareConcurrency;
+  if (f.deviceMemoryGb !== undefined) out['device_memory_gb'] = f.deviceMemoryGb;
+  if (f.webglVendor !== undefined) out['webgl_vendor'] = f.webglVendor;
+  if (f.webglRenderer !== undefined) out['webgl_renderer'] = f.webglRenderer;
+  if (f.colorDepth !== undefined) out['color_depth'] = f.colorDepth;
   return out;
 }
 
@@ -426,6 +448,7 @@ export class RuntimeBrowser extends APIResource {
       engine,
       headless,
       captchaPolicy,
+      captchaSolver,
       fingerprint,
       blockResources,
       signAgentUrl,
@@ -445,6 +468,15 @@ export class RuntimeBrowser extends APIResource {
             headless: headless ?? false,
             profile_dir: profileDir,
             ...(captchaPolicy ? { captcha_policy: captchaPolicy } : {}),
+            ...(captchaSolver
+              ? {
+                  captcha_solver: {
+                    key_secret_ref: captchaSolver.keySecretRef,
+                    ...(captchaSolver.vendor ? { vendor: captchaSolver.vendor } : {}),
+                    ...(captchaSolver.endpoint ? { endpoint: captchaSolver.endpoint } : {}),
+                  },
+                }
+              : {}),
             ...(fingerprint ? { fingerprint: fingerprintBody(fingerprint) } : {}),
             ...(blockResources?.length ? { block_resources: blockResources } : {}),
             ...(signAgentUrl ? { sign_agent_url: signAgentUrl } : {}),
@@ -1771,6 +1803,102 @@ export class RuntimeBrowser extends APIResource {
         }),
       ),
     );
+  }
+
+  /** Cooperatively cancel a running command — the terminal record reads
+   * `state` canceled with honest partial progress. Canceling a finished
+   * command replays its terminal outcome; unknown handles error. */
+  async actionCancel(
+    runtimeId: string,
+    browserId: string,
+    commandId: string,
+    options: RequestOptions & { graceMs?: number } = {},
+  ): Promise<ActionResult> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, graceMs } = options;
+    const body: Record<string, unknown> = { command_id: commandId };
+    if (graceMs) body.grace_ms = graceMs;
+    return parseAction(
+      asRecord(
+        await this.http.request({
+          method: 'POST',
+          path: `runtime/${runtimeId}/browser/${seg(browserId)}/action_cancel`,
+          service: SERVICES.agents,
+          body,
+          options: { signal, requestTimeoutMs, maxRetries },
+        }),
+      ),
+    );
+  }
+
+  /** HTTP GET through the browser's own network stack — the browser's TLS
+   * fingerprint, the context's cookie jar, and the proxy chain apply exactly
+   * as they do to navigation. */
+  async fetch(
+    runtimeId: string,
+    browserId: string,
+    url: string,
+    options: RequestOptions & {
+      targetId?: string;
+      timeoutMs?: number;
+      maxBytes?: number;
+      disableCache?: boolean;
+    } = {},
+  ): Promise<{
+    success: boolean;
+    status: number;
+    headers: Record<string, string>;
+    bodyBase64: string;
+    truncated: boolean;
+    error: string;
+    bytesTotal: number;
+  }> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, targetId, timeoutMs, maxBytes, disableCache } =
+      options;
+    const body: Record<string, unknown> = { method: 'GET', url, target_id: targetId ?? '' };
+    if (timeoutMs) body.timeout_ms = timeoutMs;
+    if (maxBytes) body.max_bytes = maxBytes;
+    if (disableCache) body.disable_cache = true;
+    const r = asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/fetch`,
+        service: SERVICES.agents,
+        body,
+        options: { signal, requestTimeoutMs, maxRetries },
+      }),
+    );
+    return {
+      success: r.success === true,
+      status: typeof r.status === 'number' ? r.status : 0,
+      headers: (r.headers as Record<string, string>) ?? {},
+      bodyBase64: typeof r.body_base64 === 'string' ? r.body_base64 : '',
+      truncated: r.truncated === true,
+      error: typeof r.error === 'string' ? r.error : '',
+      bytesTotal: typeof r.bytes_total === 'number' ? r.bytes_total : 0,
+    };
+  }
+
+  /** Set declarative human-handoff triggers — kind is `captcha`, `dialog`,
+   * `url`, or `selector`; `pattern` carries the url substring or css selector
+   * for those kinds. The first match flips control to human and disarms
+   * (one-shot). Replace semantics; an empty array clears. */
+  async pauseRules(
+    runtimeId: string,
+    browserId: string,
+    rules: Array<{ kind: 'captcha' | 'dialog' | 'url' | 'selector'; pattern?: string }>,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries } = options;
+    await this.http.request({
+      method: 'POST',
+      path: `runtime/${runtimeId}/browser/${seg(browserId)}/pause_rules`,
+      service: SERVICES.agents,
+      body: { rules },
+      options: { signal, requestTimeoutMs, maxRetries },
+    });
   }
 
   /** Fill many fields in one call — every field resolved, actionability-gated,

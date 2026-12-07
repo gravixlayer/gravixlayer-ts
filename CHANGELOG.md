@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Browser platform depth surface: `actionCancel` cooperatively cancels a running command with truthful terminal replay; `fetch` issues HTTP GET through the browser's own network stack; `pauseRules` sets declarative human-handoff triggers; the fingerprint interface accepts the hardware-coherence fields and recording start accepts the packaging format selector.
+- Credential collection (`client.identity.collections`): mint one-time collection links so a human can type portal credentials into the hosted form — values land in a provider without ever crossing the agent's context.
+
+
 ## [0.1.62]
 
 ### Fixed

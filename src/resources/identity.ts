@@ -455,11 +455,106 @@ export class SecretProviders extends APIResource {
  * Reached through `client.identity`, with providers under
  * `client.identity.providers`.
  */
+/** Options for {@link Collections.create}. */
+export interface CreateCollectionOptions extends ProjectScopedOptions {
+  /** Origins every collected value is bound to — the fill refuses elsewhere. */
+  allowedOrigins?: readonly string[];
+  /** Runtime the created provider attaches to on fulfillment. */
+  runtimeId?: string;
+  /** Link time-to-live in milliseconds. Defaults to 900000 (15 minutes). */
+  ttlMs?: number;
+}
+
+/**
+ * Credential-collection sessions — the human-onboarding half of the vault.
+ *
+ * When an agent hits a login wall, mint a one-time link and hand it to the
+ * person who owns the account. They type credentials into the hosted form;
+ * the values land in a provider without ever crossing the agent's context,
+ * and the link consumes itself on use.
+ *
+ * @example
+ * ```ts
+ * const link = await client.identity.collections.create('acme-portal', {
+ *   keys: ['username', 'password', 'totp_seed'],
+ *   allowedOrigins: ['https://portal.acme.com'],
+ * });
+ * // link.token exists exactly once — hand it to the human.
+ * ```
+ */
+export class Collections extends APIResource {
+  /** Mint a one-time collection link. */
+  async create(
+    name: string,
+    options: CreateCollectionOptions & { keys: readonly string[] },
+  ): Promise<Record<string, unknown>> {
+    assertNonEmpty(name, 'name');
+    if (!options.keys?.length) {
+      throw new GravixLayerInvalidArgumentError('keys must name at least one credential field');
+    }
+    const body: Record<string, unknown> = { name, keys: options.keys };
+    if (options.allowedOrigins) body['allowed_origins'] = options.allowedOrigins;
+    if (options.runtimeId) body['runtime_id'] = options.runtimeId;
+    if (options.ttlMs) body['ttl_ms'] = options.ttlMs;
+    if (options.projectId) body['project_id'] = options.projectId;
+    return asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: 'collections',
+        service: SERVICES.identity,
+        body,
+        options: requestOptions(options),
+      }),
+    );
+  }
+
+  /** List collection sessions — metadata only, never tokens. */
+  async list(options: ProjectScopedOptions = {}): Promise<Record<string, unknown>> {
+    return asRecord(
+      await this.http.request({
+        method: 'GET',
+        path: 'collections',
+        service: SERVICES.identity,
+        options: requestOptions(options),
+      }),
+    );
+  }
+
+  /** Get one collection session's status. */
+  async get(id: string, options: ProjectScopedOptions = {}): Promise<Record<string, unknown>> {
+    assertNonEmpty(id, 'id');
+    return asRecord(
+      await this.http.request({
+        method: 'GET',
+        path: `collections/${pathSegment(id, 'id')}`,
+        service: SERVICES.identity,
+        options: requestOptions(options),
+      }),
+    );
+  }
+
+  /** Revoke a pending collection link. */
+  async revoke(id: string, options: ProjectScopedOptions = {}): Promise<SuccessResponse> {
+    assertNonEmpty(id, 'id');
+    return asRecord(
+      await this.http.request({
+        method: 'DELETE',
+        path: `collections/${pathSegment(id, 'id')}`,
+        service: SERVICES.identity,
+        options: requestOptions(options),
+      }),
+    ) as unknown as SuccessResponse;
+  }
+}
+
 export class Identity {
   /** Secret providers. */
   readonly providers: SecretProviders;
+  /** Credential-collection sessions. */
+  readonly collections: Collections;
 
   constructor(context: ClientContext) {
     this.providers = new SecretProviders(context);
+    this.collections = new Collections(context);
   }
 }
