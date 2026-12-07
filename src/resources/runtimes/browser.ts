@@ -72,6 +72,15 @@ export interface BrowserSnapshot {
   readonly elements: readonly SnapshotElement[];
 }
 
+/** Per-field outcome of a `fill_form` batch entry. */
+export interface FieldResult {
+  /** Index into the request's fields array. */
+  readonly field: number;
+  readonly ok: boolean;
+  /** Resolution or actionability failure detail when `ok` is false. */
+  readonly error: string;
+}
+
 /** Result of a mutating action. */
 export interface ActionResult {
   readonly ok: boolean;
@@ -82,6 +91,21 @@ export interface ActionResult {
    * check; this field stays on the wire for compatibility and is always
    * empty on success. */
   readonly reason: string;
+  /** What stopped a multi-step input early (`dialog`) — empty when the
+   * batch ran to completion. */
+  readonly interruptedBy?: string;
+  /** Steps completed of `progressTotal` before an interruption. */
+  readonly progress?: number;
+  readonly progressTotal?: number;
+  /** Per-field outcomes of a `fill_form` batch. */
+  readonly fieldResults?: FieldResult[];
+  /** The exactly-once command handle (the idempotency key) — set when the
+   * action ran with one. */
+  readonly commandId?: string;
+  /** Execution state — `running` for an accepted async action, `done` /
+   * `error` terminal. Undefined on a synchronous success for backward
+   * compatibility with pre-async callers. */
+  readonly state?: string;
 }
 
 /** A download entry. */
@@ -104,7 +128,25 @@ export type ElementTarget =
   | string
   | { x: number; y: number }
   | {
-      by: 'ref' | 'css' | 'role' | 'text' | 'xpath' | 'coords' | 'frame';
+      /** `label` resolves through `<label>` control forwarding and
+       * aria-label(ledby); `text` matches the innermost element carrying the
+       * string, never a container echoing it. `css`/`text`/`label`/
+       * `placeholder`/`alt`/`title`/`testid` accept `attrs.nth` (0-based,
+       * document order) to pick a later match instead of the first.
+       * `testid` matching is always exact. */
+      by:
+        | 'ref'
+        | 'css'
+        | 'role'
+        | 'text'
+        | 'xpath'
+        | 'label'
+        | 'placeholder'
+        | 'alt'
+        | 'title'
+        | 'testid'
+        | 'coords'
+        | 'frame';
       value?: string;
       attrs?: Record<string, string>;
       exact?: boolean;
@@ -140,6 +182,23 @@ export interface BrowserOpenOptions extends RequestOptions {
   captchaPolicy?: 'handoff';
   /** Coherent device persona for the default context. */
   fingerprint?: BrowserFingerprint;
+  /** Resource-type blocklist for the browser's lifetime — values from
+   * `image|media|font|stylesheet`. Proxied egress is metered bandwidth, so
+   * dropping heavy passive resource classes is the largest cost lever a
+   * session has. */
+  blockResources?: string[];
+  /** HTTP message-signatures identity: when set, every outbound request
+   * carries verifiable automation-identity signature headers. The URL is
+   * where the deployment publishes its key directory. */
+  signAgentUrl?: string;
+  /** ed25519 signing seed (base64, 32 bytes). Empty means ephemeral — a
+   * keypair is generated for the browser's lifetime and the public key is
+   * reported on the browser info for directory publication. */
+  signKeySeed?: string;
+  /** Persona seed — any nonempty string deterministically generates a
+   * coherent device persona. Same seed, same persona; explicit fingerprint
+   * fields win over generated values. */
+  persona?: string;
 }
 
 /** Options for {@link RuntimeBrowser.navigate}. */
@@ -173,6 +232,17 @@ export interface ActionOptions extends RequestOptions {
   settleTimeoutMs?: number;
   /** Skip the actionability gate. */
   force?: boolean;
+  /** Exactly-once key, scoped to the browser. A duplicate delivery — same
+   * key, same browser, within the retention window — returns the original
+   * command's outcome instead of re-executing; retried with different
+   * parameters the key fails loudly. */
+  idempotencyKey?: string;
+  /** Execution mode — presence-tracked: leave undefined for synchronous
+   * behavior; explicit `false` returns after acceptance with state
+   * `running` and the outcome is collected through `actionStatus`.
+   * Requires an `idempotencyKey` — async without idempotency is
+   * retry-unsafe. */
+  wait?: boolean;
   /** Bound on target resolution (ms). */
   targetTimeoutMs?: number;
 }
@@ -270,12 +340,28 @@ function parseInfo(v: unknown): BrowserInfo {
 
 function parseAction(v: unknown): ActionResult {
   const r = asRecord(v);
+  const results = Array.isArray(r.field_results) ? r.field_results : undefined;
   return {
     ok: bool(r, 'ok'),
     navigated: bool(r, 'navigated'),
     settled: bool(r, 'settled'),
     url: str(r, 'url'),
     reason: str(r, 'reason'),
+    ...(r.interrupted_by ? { interruptedBy: str(r, 'interrupted_by') } : {}),
+    ...(typeof r.progress === 'number' && r.progress > 0 ? { progress: num(r, 'progress') } : {}),
+    ...(typeof r.progress_total === 'number' && r.progress_total > 0
+      ? { progressTotal: num(r, 'progress_total') }
+      : {}),
+    ...(results?.length
+      ? {
+          fieldResults: results.map((f) => {
+            const fr = asRecord(f);
+            return { field: num(fr, 'field'), ok: bool(fr, 'ok'), error: str(fr, 'error') };
+          }),
+        }
+      : {}),
+    ...(r.command_id ? { commandId: str(r, 'command_id') } : {}),
+    ...(r.state ? { state: str(r, 'state') } : {}),
   };
 }
 
@@ -341,6 +427,10 @@ export class RuntimeBrowser extends APIResource {
       headless,
       captchaPolicy,
       fingerprint,
+      blockResources,
+      signAgentUrl,
+      signKeySeed,
+      persona,
       ...rest
     } = options;
     return parseInfo(
@@ -356,6 +446,10 @@ export class RuntimeBrowser extends APIResource {
             profile_dir: profileDir,
             ...(captchaPolicy ? { captcha_policy: captchaPolicy } : {}),
             ...(fingerprint ? { fingerprint: fingerprintBody(fingerprint) } : {}),
+            ...(blockResources?.length ? { block_resources: blockResources } : {}),
+            ...(signAgentUrl ? { sign_agent_url: signAgentUrl } : {}),
+            ...(signKeySeed ? { sign_key_seed: signKeySeed } : {}),
+            ...(persona ? { persona } : {}),
           },
           options: { signal, requestTimeoutMs, maxRetries },
         }),
@@ -652,6 +746,8 @@ export class RuntimeBrowser extends APIResource {
       settleTimeoutMs,
       force,
       targetTimeoutMs,
+      idempotencyKey,
+      wait,
     } = options;
     return parseAction(
       asRecord(
@@ -667,6 +763,10 @@ export class RuntimeBrowser extends APIResource {
             settle_timeout_ms: settleTimeoutMs,
             force: force ?? false,
             target_timeout_ms: targetTimeoutMs,
+            // Presence-tracked: absent stays absent so the server keeps
+            // legacy synchronous behavior.
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+            ...(wait !== undefined ? { wait } : {}),
           },
           options: { signal, requestTimeoutMs, maxRetries },
         }),
@@ -727,10 +827,10 @@ export class RuntimeBrowser extends APIResource {
     runtimeId: string,
     browserId: string,
     target: ElementTarget,
-    options: ActionOptions & { text?: string; secretRef?: string } = {},
+    options: ActionOptions & { text?: string; secretRef?: string; totpSeed?: string } = {},
   ): Promise<ActionResult> {
     assertRuntimeId(runtimeId);
-    const { text, secretRef, ...rest } = options;
+    const { text, secretRef, totpSeed, ...rest } = options;
     return this.act(
       runtimeId,
       browserId,
@@ -738,6 +838,9 @@ export class RuntimeBrowser extends APIResource {
       {
         target: normTarget(target),
         ...(secretRef ? { secret_ref: secretRef } : { text: text ?? '' }),
+        // RFC 6238 seed — the code is derived at the point of use and never
+        // appears in any response, event, or log.
+        ...(totpSeed ? { totp_seed: totpSeed } : {}),
       },
       rest,
     );
@@ -1547,6 +1650,155 @@ export class RuntimeBrowser extends APIResource {
         options: { signal, requestTimeoutMs, maxRetries },
       }),
     );
+  }
+
+  /** Start a tokened WebDriver-BiDi WebSocket endpoint → `{port, path, token}`
+   * — the attach point for BiDi-speaking drivers. Same endpoint mechanics as
+   * `cdpEndpoint`: token-gated, loopback on the runtime. */
+  async bidiEndpoint(
+    runtimeId: string,
+    browserId: string,
+    options: RequestOptions & { port?: number; token?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, port, token } = options;
+    const body: Record<string, unknown> = {};
+    if (port) body.port = port;
+    if (token) body.token = token;
+    return asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/bidi_endpoint`,
+        service: SERVICES.agents,
+        body,
+        options: { signal, requestTimeoutMs, maxRetries },
+      }),
+    );
+  }
+
+  /** Tear down the BiDi endpoint. */
+  async bidiEndpointStop(
+    runtimeId: string,
+    browserId: string,
+    options: RequestOptions = {},
+  ): Promise<Record<string, unknown>> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries } = options;
+    return asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/bidi_endpoint/stop`,
+        service: SERVICES.agents,
+        body: {},
+        options: { signal, requestTimeoutMs, maxRetries },
+      }),
+    );
+  }
+
+  /** Block until the browser's control mode becomes `mode` → `{mode}`. The
+   * wait half of the human-handoff loop: a captcha handoff or an operator
+   * taking control pauses agent input; this call is how the driver learns
+   * the operator finished. `timeoutMs` 0 uses the server default (120s,
+   * capped 1h); a timeout returns the live mode rather than an error. */
+  async waitControl(
+    runtimeId: string,
+    browserId: string,
+    mode: 'shared' | 'human' | 'agent',
+    options: RequestOptions & { timeoutMs?: number } = {},
+  ): Promise<Record<string, unknown>> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, timeoutMs } = options;
+    const body: Record<string, unknown> = { mode };
+    if (timeoutMs) body.timeout_ms = timeoutMs;
+    return asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/wait_control`,
+        service: SERVICES.agents,
+        body,
+        options: { signal, requestTimeoutMs, maxRetries },
+      }),
+    );
+  }
+
+  /** Inject a solver-issued challenge token into the detected captcha widget
+   * → `{injected, callback_fired, provider}`. Obtain the token from your
+   * solver service for the sitekey/provider carried on the `captcha` event;
+   * tokens are short-lived secrets and never appear in any response. Unknown
+   * providers are refused — use the human-handoff loop (`waitControl`)
+   * instead. */
+  async captchaSolve(
+    runtimeId: string,
+    browserId: string,
+    token: string,
+    options: RequestOptions & { targetId?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, targetId } = options;
+    return asRecord(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/captcha_solve`,
+        service: SERVICES.agents,
+        body: { token, target_id: targetId ?? '' },
+        options: { signal, requestTimeoutMs, maxRetries },
+      }),
+    );
+  }
+
+  /** Poll or block for an async command's outcome — the companion to actions
+   * run with `wait: false`. `waitMs` 0 is a non-blocking poll; otherwise the
+   * call long-polls to terminal state or the deadline. Returns the same
+   * shape the action itself returns, with `state` running|done|error. */
+  async actionStatus(
+    runtimeId: string,
+    browserId: string,
+    commandId: string,
+    options: RequestOptions & { waitMs?: number } = {},
+  ): Promise<ActionResult> {
+    assertRuntimeId(runtimeId);
+    const { signal, requestTimeoutMs, maxRetries, waitMs } = options;
+    const body: Record<string, unknown> = { command_id: commandId };
+    if (waitMs) body.wait_ms = waitMs;
+    return parseAction(
+      asRecord(
+        await this.http.request({
+          method: 'POST',
+          path: `runtime/${runtimeId}/browser/${seg(browserId)}/action_status`,
+          service: SERVICES.agents,
+          body,
+          options: { signal, requestTimeoutMs, maxRetries },
+        }),
+      ),
+    );
+  }
+
+  /** Fill many fields in one call — every field resolved, actionability-gated,
+   * and filled sharing a single settle. Each entry: `{target, text?,
+   * secretValue?, allowedOrigins?, totpSeed?}`. Per-field outcomes ride
+   * `field_results` in the response — one bad field does not block the rest;
+   * a dialog interruption stops the batch honestly with partial progress. */
+  async fillForm(
+    runtimeId: string,
+    browserId: string,
+    fields: Array<{
+      target: ElementTarget;
+      text?: string;
+      secretValue?: boolean;
+      allowedOrigins?: string[];
+      totpSeed?: string;
+    }>,
+    options: ActionOptions = {},
+  ): Promise<ActionResult> {
+    assertRuntimeId(runtimeId);
+    const built = fields.map((f) => ({
+      target: normTarget(f.target),
+      ...(f.text !== undefined ? { text: f.text } : {}),
+      ...(f.secretValue !== undefined ? { secret_value: f.secretValue } : {}),
+      ...(f.allowedOrigins ? { allowed_origins: f.allowedOrigins } : {}),
+      ...(f.totpSeed ? { totp_seed: f.totpSeed } : {}),
+    }));
+    return this.act(runtimeId, browserId, 'fill_form', { fields: built }, options);
   }
 
   // -- approvals ----------------------------------------------------------------

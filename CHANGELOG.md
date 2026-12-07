@@ -4,6 +4,30 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Browser extraction/enterprise surface on `client.runtime.browser`:
+  `waitControl` blocks until the control mode completes a human handoff;
+  `captchaSolve` injects a solver-issued challenge token into the detected
+  widget; `actionStatus` polls or long-polls an async command handle;
+  `bidiEndpoint` / `bidiEndpointStop` manage the WebDriver-BiDi attach
+  endpoint; `fillForm` fills many fields in one call with per-field outcomes.
+  Every action verb accepts exactly-once/async execution controls —
+  `idempotencyKey` (browser-scoped dedupe with parameter-mismatch refusal)
+  and `wait: false` (async acceptance, outcome collected through
+  `actionStatus`); both are presence-tracked so default calls are
+  wire-identical to before. `fill` accepts `totpSeed` for point-of-use
+  RFC 6238 codes. `open` accepts `blockResources` bandwidth policy, `persona`
+  seeded coherent fingerprints, and `signAgentUrl` / `signKeySeed`
+  request-signing identity.
+- `ElementTarget` covers the full locator vocabulary: `label`, `placeholder`,
+  `alt`, `title`, `testid` join the existing modes, with `attrs.nth`
+  positional selection and exact-match semantics documented on the type.
+- `ActionResult` carries the full outcome shape: `interruptedBy` /
+  `progress` / `progressTotal` for dialog-interrupted input, `fieldResults`
+  for batch fills, and `commandId` / `state` for async execution.
+
 ## [0.1.60] - 2026-12-06
 
 ### Performance

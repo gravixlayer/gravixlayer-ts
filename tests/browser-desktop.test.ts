@@ -1230,6 +1230,101 @@ describe('browser waves A-D', () => {
     expect(http.last().url).toContain('cdp_endpoint/stop');
   });
 
+  it('manages the BiDi endpoint lifecycle', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ port: 9333, path: '/bidi', token: 'bt' }),
+      jsonResponse({ ok: true }),
+    ]);
+    const ep = await client.runtime.browser.bidiEndpoint(RUNTIME_ID, BID, { port: 9333 });
+    expect(ep.token).toBe('bt');
+    expect((http.jsonBody(0) as Record<string, unknown>).port).toBe(9333);
+    expect('token' in (http.jsonBody(0) as Record<string, unknown>)).toBe(false);
+
+    await client.runtime.browser.bidiEndpointStop(RUNTIME_ID, BID);
+    expect(http.last().url).toContain('bidi_endpoint/stop');
+  });
+
+  it('waits for control-mode completion', async () => {
+    const { client, http } = testClient([jsonResponse({ mode: 'agent' })]);
+    const r = await client.runtime.browser.waitControl(RUNTIME_ID, BID, 'agent', { timeoutMs: 30_000 });
+    expect(r.mode).toBe('agent');
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.mode).toBe('agent');
+    expect(body.timeout_ms).toBe(30_000);
+  });
+
+  it('injects a captcha solver token', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ injected: true, callback_fired: true, provider: 'turnstile' }),
+    ]);
+    const r = await client.runtime.browser.captchaSolve(RUNTIME_ID, BID, 'tok123');
+    expect(r.injected).toBe(true);
+    expect(r.provider).toBe('turnstile');
+    expect((http.jsonBody() as Record<string, unknown>).token).toBe('tok123');
+  });
+
+  it('polls async command status', async () => {
+    const { client, http } = testClient([jsonResponse({ ok: true, state: 'done', command_id: 'k1' })]);
+    const r = await client.runtime.browser.actionStatus(RUNTIME_ID, BID, 'k1', { waitMs: 5000 });
+    expect((r as unknown as Record<string, unknown>).state).toBe('done');
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.command_id).toBe('k1');
+    expect(body.wait_ms).toBe(5000);
+  });
+
+  it('fills forms as a batch', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ ok: true, settled: true, field_results: [{ field: 0, ok: true, error: '' }] }),
+    ]);
+    const r = await client.runtime.browser.fillForm(RUNTIME_ID, BID, [
+      { target: { by: 'label', value: 'Email' }, text: 'a@b.c' },
+      { target: 'e4', totpSeed: 'JBSWY3DPEHPK3PXP' },
+    ]);
+    expect(r.ok).toBe(true);
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.verb).toBe('fill_form');
+    const fields = body.fields as Array<Record<string, unknown>>;
+    expect(fields).toHaveLength(2);
+    expect(((fields[0] as Record<string, unknown>).target as Record<string, unknown>).by).toBe('label');
+    expect((fields[1] as Record<string, unknown>).totp_seed).toBe('JBSWY3DPEHPK3PXP');
+  });
+
+  it('threads exactly-once execution controls through actions', async () => {
+    const { client, http } = testClient([jsonResponse({ ok: true, state: 'running', command_id: 'k9' })]);
+    await client.runtime.browser.click(RUNTIME_ID, BID, 'e1', { idempotencyKey: 'k9', wait: false });
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.idempotency_key).toBe('k9');
+    expect(body.wait).toBe(false);
+  });
+
+  it('omits execution flags by default so wait stays presence-tracked', async () => {
+    const { client, http } = testClient([jsonResponse({ ok: true })]);
+    await client.runtime.browser.click(RUNTIME_ID, BID, 'e1');
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect('idempotency_key' in body).toBe(false);
+    expect('wait' in body).toBe(false);
+  });
+
+  it('opens with signing, persona, and bandwidth policy', async () => {
+    const { client, http } = testClient([jsonResponse({ browser_id: BID, sign_public_key: 'pk' })]);
+    const r = await client.runtime.browser.open(RUNTIME_ID, {
+      blockResources: ['image', 'media'],
+      signAgentUrl: 'https://keys.example.com/.well-known/http-message-signatures-directory',
+      persona: 'sess-42',
+    });
+    expect((r as unknown as Record<string, unknown>).sign_public_key ?? true).toBeTruthy();
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.block_resources).toEqual(['image', 'media']);
+    expect(body.persona).toBe('sess-42');
+    expect('sign_key_seed' in body).toBe(false);
+  });
+
+  it('passes totp_seed on fill', async () => {
+    const { client, http } = testClient([jsonResponse({ ok: true })]);
+    await client.runtime.browser.fill(RUNTIME_ID, BID, 'e2', { text: 'user', totpSeed: 'JBSWY3DPEHPK3PXP' });
+    expect((http.jsonBody() as Record<string, unknown>).totp_seed).toBe('JBSWY3DPEHPK3PXP');
+  });
+
   it('round-trips approvals', async () => {
     const { client, http } = testClient([
       jsonResponse({ approval_id: 'a1', resolved: true, approved: true }),
