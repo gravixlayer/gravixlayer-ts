@@ -1016,19 +1016,23 @@ export class RuntimeBrowser extends APIResource {
     return Array.isArray(r.downloads) ? r.downloads.map(parseDownload) : [];
   }
 
-  /** Get a download's bytes (base64 in `data`). */
+  /** Get a download's bytes (base64 in `data`). `wantChecksum` includes the file's SHA-256. */
   async download(
     runtimeId: string,
     browserId: string,
     downloadId: string,
-    options: RequestOptions & { metaOnly?: boolean } = {},
+    options: RequestOptions & { metaOnly?: boolean; wantChecksum?: boolean } = {},
   ): Promise<{ entry: BrowserDownload | null; data: string | null }> {
     assertRuntimeId(runtimeId);
-    const { metaOnly, ...rest } = options;
+    const { metaOnly, wantChecksum, ...rest } = options;
+    const qs = [
+      ...(metaOnly ? ['meta_only=true'] : []),
+      ...(wantChecksum ? ['want_checksum=true'] : []),
+    ];
     const r = asRecord(
       await this.http.request({
         method: 'GET',
-        path: `runtime/${runtimeId}/browser/${seg(browserId)}/downloads/${seg(downloadId)}${metaOnly ? '?meta_only=true' : ''}`,
+        path: `runtime/${runtimeId}/browser/${seg(browserId)}/downloads/${seg(downloadId)}${qs.length ? `?${qs.join('&')}` : ''}`,
         service: SERVICES.agents,
         options: rest,
       }),
