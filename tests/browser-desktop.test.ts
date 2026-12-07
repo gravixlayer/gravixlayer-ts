@@ -1246,7 +1246,9 @@ describe('browser waves A-D', () => {
 
   it('waits for control-mode completion', async () => {
     const { client, http } = testClient([jsonResponse({ mode: 'agent' })]);
-    const r = await client.runtime.browser.waitControl(RUNTIME_ID, BID, 'agent', { timeoutMs: 30_000 });
+    const r = await client.runtime.browser.waitControl(RUNTIME_ID, BID, 'agent', {
+      timeoutMs: 30_000,
+    });
     expect(r.mode).toBe('agent');
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.mode).toBe('agent');
@@ -1264,7 +1266,9 @@ describe('browser waves A-D', () => {
   });
 
   it('polls async command status', async () => {
-    const { client, http } = testClient([jsonResponse({ ok: true, state: 'done', command_id: 'k1' })]);
+    const { client, http } = testClient([
+      jsonResponse({ ok: true, state: 'done', command_id: 'k1' }),
+    ]);
     const r = await client.runtime.browser.actionStatus(RUNTIME_ID, BID, 'k1', { waitMs: 5000 });
     expect((r as unknown as Record<string, unknown>).state).toBe('done');
     const body = http.jsonBody() as Record<string, unknown>;
@@ -1285,13 +1289,20 @@ describe('browser waves A-D', () => {
     expect(body.verb).toBe('fill_form');
     const fields = body.fields as Array<Record<string, unknown>>;
     expect(fields).toHaveLength(2);
-    expect(((fields[0] as Record<string, unknown>).target as Record<string, unknown>).by).toBe('label');
+    expect(((fields[0] as Record<string, unknown>).target as Record<string, unknown>).by).toBe(
+      'label',
+    );
     expect((fields[1] as Record<string, unknown>).totp_seed).toBe('JBSWY3DPEHPK3PXP');
   });
 
   it('threads exactly-once execution controls through actions', async () => {
-    const { client, http } = testClient([jsonResponse({ ok: true, state: 'running', command_id: 'k9' })]);
-    await client.runtime.browser.click(RUNTIME_ID, BID, 'e1', { idempotencyKey: 'k9', wait: false });
+    const { client, http } = testClient([
+      jsonResponse({ ok: true, state: 'running', command_id: 'k9' }),
+    ]);
+    await client.runtime.browser.click(RUNTIME_ID, BID, 'e1', {
+      idempotencyKey: 'k9',
+      wait: false,
+    });
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.idempotency_key).toBe('k9');
     expect(body.wait).toBe(false);
@@ -1321,7 +1332,10 @@ describe('browser waves A-D', () => {
 
   it('passes totp_seed on fill', async () => {
     const { client, http } = testClient([jsonResponse({ ok: true })]);
-    await client.runtime.browser.fill(RUNTIME_ID, BID, 'e2', { text: 'user', totpSeed: 'JBSWY3DPEHPK3PXP' });
+    await client.runtime.browser.fill(RUNTIME_ID, BID, 'e2', {
+      text: 'user',
+      totpSeed: 'JBSWY3DPEHPK3PXP',
+    });
     expect((http.jsonBody() as Record<string, unknown>).totp_seed).toBe('JBSWY3DPEHPK3PXP');
   });
 
