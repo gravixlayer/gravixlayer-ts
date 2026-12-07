@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `VerifyResult.checkError` on domain verification: true when the
+  ownership check itself could not complete (transient failure), so
+  callers distinguish "retry the check" from a completed check that found
+  no records — the two states the API now reports distinctly.
+
+### Added
 - Browser extraction/enterprise surface on `client.runtime.browser`:
   `waitControl` blocks until the control mode completes a human handoff;
   `captchaSolve` injects a solver-issued challenge token into the detected

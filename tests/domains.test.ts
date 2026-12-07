@@ -109,6 +109,34 @@ describe('verification', () => {
     expect(result.recordsSeen).toEqual(['wrong-token', 'another-value']);
   });
 
+  it('verify inconclusive surfaces checkError distinctly from a clean miss', async () => {
+    const { client } = testClient([
+      jsonResponse({
+        ...verificationBody(),
+        completed: false,
+        records_seen: [],
+        check_error: true,
+      }),
+    ]);
+    const result = await client.domains.verify(ID);
+    expect(result.completed).toBe(false);
+    expect(result.checkError).toBe(true);
+    expect(result.recordsSeen).toEqual([]);
+  });
+
+  it('verify clean miss parses checkError false explicitly', async () => {
+    const { client } = testClient([
+      jsonResponse({
+        ...verificationBody(),
+        completed: false,
+        records_seen: ['wrong-token'],
+        check_error: false,
+      }),
+    ]);
+    const result = await client.domains.verify(ID);
+    expect(result.checkError).toBe(false);
+  });
+
   it('delete sends DELETE to the verification path', async () => {
     const { client, http } = testClient([jsonResponse({})]);
     await client.domains.delete(ID);

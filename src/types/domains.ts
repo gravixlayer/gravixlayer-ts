@@ -7,7 +7,7 @@
  * they exist to be configured by the tenant.
  */
 
-import { asRecord, bool, optNum, optStr, str, strArray } from '../core/parse.js';
+import { asRecord, bool, optBool, optNum, optStr, str, strArray } from '../core/parse.js';
 
 /** Verification lifecycle states. */
 export const DomainState = {
@@ -75,6 +75,12 @@ export interface VerifyResult {
    * complete — everything needed to debug DNS without contacting support.
    */
   readonly recordsSeen: readonly string[];
+  /**
+   * The ownership check itself could not complete — a transient failure,
+   * never evidence about the records. When true, retry rather than
+   * changing DNS: `recordsSeen` is empty because nothing was read.
+   */
+  readonly checkError?: boolean;
 }
 
 /** What a custom hostname serves. */
@@ -130,6 +136,7 @@ export function parseVerifyResult(value: unknown): VerifyResult {
     completed: bool(r, 'completed'),
     domain: parseDomainVerification(value),
     recordsSeen: strArray(r, 'records_seen'),
+    checkError: optBool(r, 'check_error'),
   };
 }
 
