@@ -9,6 +9,7 @@
  * work too when the surface isn't an element (canvas, WebGL).
  */
 
+import { GravixLayerInvalidArgumentError } from '../../core/errors.js';
 import { asRecord, bool, num, str } from '../../core/parse.js';
 import { iterSSEJson } from '../../core/sse.js';
 import type { RequestOptions } from '../../core/transport.js';
@@ -213,6 +214,14 @@ export interface BrowserOpenOptions extends RequestOptions {
    * coherent device persona. Same seed, same persona; explicit fingerprint
    * fields win over generated values. */
   persona?: string;
+  /** Install the automation-surface hygiene init script on every document. */
+  stealth?: boolean;
+  /** Comma-separated main-frame navigation allowlist — empty = unrestricted. */
+  allowedDomains?: string;
+  /** Accept invalid certificates — test environments only, never production. */
+  ignoreCertErrors?: boolean;
+  /** Operator key-value labels attached to the browser. */
+  metadata?: Record<string, string>;
 }
 
 /** Options for {@link RuntimeBrowser.navigate}. */
@@ -401,6 +410,20 @@ function parseDownload(v: unknown): BrowserDownload {
 }
 
 /** `client.runtime.browser` — the semantic plane. */
+/**
+ * Semantic browser control — lifecycle, navigation, actions, contexts,
+ * downloads, recordings, and the async-execution control plane.
+ *
+ * Design note — the `POST .../browser/{bid}/mcp` endpoint is deliberately
+ * not exposed here. That route is a protocol adaptation of the browser tool
+ * surface for MCP-native clients (agent runtimes speaking JSON-RPC), not a
+ * capability: every one of its tools maps 1:1 onto operations this resource
+ * already exposes in typed, first-class form. Calling through it would give
+ * SDK users strictly less — untyped JSON-RPC envelopes instead of typed
+ * methods, presence semantics, and validation. SDKs model capabilities, not
+ * protocol bindings. A raw passthrough for users building MCP gateways is a
+ * documented deferred decision, not an oversight.
+ */
 export class RuntimeBrowser extends APIResource {
   /** The default browser per runtime — opened on first `goto`/`ensure` use. */
   private readonly defaultBrowser = new Map<string, string>();
@@ -454,6 +477,10 @@ export class RuntimeBrowser extends APIResource {
       signAgentUrl,
       signKeySeed,
       persona,
+      stealth,
+      allowedDomains,
+      ignoreCertErrors,
+      metadata,
       ...rest
     } = options;
     return parseInfo(
@@ -482,6 +509,10 @@ export class RuntimeBrowser extends APIResource {
             ...(signAgentUrl ? { sign_agent_url: signAgentUrl } : {}),
             ...(signKeySeed ? { sign_key_seed: signKeySeed } : {}),
             ...(persona ? { persona } : {}),
+            ...(stealth ? { stealth: true } : {}),
+            ...(allowedDomains ? { allowed_domains: allowedDomains } : {}),
+            ...(ignoreCertErrors ? { ignore_cert_errors: true } : {}),
+            ...(metadata ? { metadata } : {}),
           },
           options: { signal, requestTimeoutMs, maxRetries },
         }),
@@ -781,6 +812,12 @@ export class RuntimeBrowser extends APIResource {
       idempotencyKey,
       wait,
     } = options;
+    if (wait === false && !idempotencyKey) {
+      throw new GravixLayerInvalidArgumentError(
+        'wait: false requires an idempotencyKey — async execution without ' +
+          'idempotency is retry-unsafe: a retried action would execute twice.',
+      );
+    }
     return parseAction(
       asRecord(
         await this.http.request({
@@ -1000,16 +1037,33 @@ export class RuntimeBrowser extends APIResource {
   async downloads(
     runtimeId: string,
     browserId: string,
-    options: RequestOptions & { waitName?: string; timeoutMs?: number } = {},
+    options: RequestOptions & {
+      waitName?: string;
+      timeoutMs?: number;
+      /** Substring match on filename/url — empty = all. */
+      filter?: string;
+      /** `in_progress` | `completed` | `canceled` — empty = all. */
+      state?: 'in_progress' | 'completed' | 'canceled';
+      /** Pagination page size — 0 = all. */
+      limit?: number;
+      offset?: number;
+    } = {},
   ): Promise<BrowserDownload[]> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, waitName, timeoutMs } = options;
+    const { signal, requestTimeoutMs, maxRetries, waitName, timeoutMs, filter, state, limit, offset } = options;
     const r = asRecord(
       await this.http.request({
         method: 'POST',
         path: `runtime/${runtimeId}/browser/${seg(browserId)}/downloads`,
         service: SERVICES.agents,
-        body: { wait_name: waitName ?? '', timeout_ms: timeoutMs ?? 0 },
+        body: {
+          wait_name: waitName ?? '',
+          timeout_ms: timeoutMs ?? 0,
+          ...(filter ? { filter } : {}),
+          ...(state ? { state } : {}),
+          ...(limit ? { limit } : {}),
+          ...(offset ? { offset } : {}),
+        },
         options: { signal, requestTimeoutMs, maxRetries },
       }),
     );

@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `browser.open()` completeness: `stealth` (automation-surface hygiene init script on every document), `allowedDomains` (main-frame navigation allowlist), `ignoreCertErrors` (test environments only), and `metadata` (operator key-value labels) — all absent-preserving so default calls are wire-identical to before.
+- `browser.downloads()` accepts the server's listing controls: `filter` (substring match on filename/url), `state` (`in_progress`|`completed`|`canceled` — typed union), and `limit`/`offset` pagination.
+- Async execution is now validated client-side: passing `wait: false` without an `idempotencyKey` throws `GravixLayerInvalidArgumentError` before any HTTP call. Async execution without idempotency is retry-unsafe — a retried action would execute twice — and the invariant is now enforced at the client boundary rather than only at the server.
+- Wave-2 browser surfaces now carry wire-shape test coverage: open hardening fields, downloads filters, checksum threading, captcha-solver configuration, fingerprint mapping, and the async-execution control plane.
+
 ## [0.1.63] - 2026-12-07
 
 ### Added
