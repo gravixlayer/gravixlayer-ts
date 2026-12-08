@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.65] - 2026-12-08
+
 - `publish`: `expiresInSeconds` no longer defaults client-side — omitting it (or passing `0`) publishes a URL that never expires. Explicit positive values are exact seconds, uncapped.
 
 ### Added
