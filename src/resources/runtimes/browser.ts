@@ -1050,7 +1050,17 @@ export class RuntimeBrowser extends APIResource {
     } = {},
   ): Promise<BrowserDownload[]> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, waitName, timeoutMs, filter, state, limit, offset } = options;
+    const {
+      signal,
+      requestTimeoutMs,
+      maxRetries,
+      waitName,
+      timeoutMs,
+      filter,
+      state,
+      limit,
+      offset,
+    } = options;
     const r = asRecord(
       await this.http.request({
         method: 'POST',

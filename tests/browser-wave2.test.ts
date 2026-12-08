@@ -33,7 +33,11 @@ describe('open hardening fields', () => {
   it('maps captchaSolver to the snake_case wire shape', async () => {
     const { client, http } = testClient([jsonResponse({ browser_id: BID })]);
     await client.runtime.browser.open(RUNTIME_ID, {
-      captchaSolver: { keySecretRef: 'vault://solver-key', vendor: 'preset-x', endpoint: 'https://solver' },
+      captchaSolver: {
+        keySecretRef: 'vault://solver-key',
+        vendor: 'preset-x',
+        endpoint: 'https://solver',
+      },
     });
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.captcha_solver).toEqual({
@@ -100,8 +104,15 @@ describe('async execution control plane', () => {
   });
 
   it('accepts wait:false with an idempotency key', async () => {
-    const { client, http } = testClient([jsonResponse({ command_id: 'op-1', state: 'running' }, 202)]);
-    await client.runtime.browser.click(RUNTIME_ID, BID, { by: 'css', value: '#go' }, { wait: false, idempotencyKey: 'key-1' });
+    const { client, http } = testClient([
+      jsonResponse({ command_id: 'op-1', state: 'running' }, 202),
+    ]);
+    await client.runtime.browser.click(
+      RUNTIME_ID,
+      BID,
+      { by: 'css', value: '#go' },
+      { wait: false, idempotencyKey: 'key-1' },
+    );
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.wait).toBe(false);
     expect(body.idempotency_key).toBe('key-1');
@@ -124,7 +135,9 @@ describe('async execution control plane', () => {
 
   it('pauseRules roundtrip verbatim', async () => {
     const { client, http } = testClient([jsonResponse({ ok: true })]);
-    await client.runtime.browser.pauseRules(RUNTIME_ID, BID, [{ kind: 'url', pattern: 'checkout' }]);
+    await client.runtime.browser.pauseRules(RUNTIME_ID, BID, [
+      { kind: 'url', pattern: 'checkout' },
+    ]);
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.rules).toEqual([{ kind: 'url', pattern: 'checkout' }]);
   });

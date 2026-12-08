@@ -959,7 +959,8 @@ First release. Full coverage of the GravixLayer API.
   `trace`, `traced`, and `runtimeSpan` helpers, active only when
   `@opentelemetry/api` is installed and telemetry is enabled.
 
-[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.63...HEAD
+[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.64...HEAD
+[0.1.64]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.64
 [0.1.63]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.63
 [0.1.60]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.60
 [0.1.59]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.59
