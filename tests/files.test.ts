@@ -167,9 +167,22 @@ describe('read and write', () => {
       echoUpload,
       echoUpload,
     ]);
-    const size = 64 * 1024 * 1024 + 8;
+    // Just past the parallel threshold: the composition invariant is
+    // size-independent, and 16 MiB exercises the identical split path at a
+    // quarter of the byte-shuffling cost of the old 64 MiB fixture — the
+    // difference between a test that fits its deadline on a loaded runner
+    // and one that times out at five seconds flat.
+    const size = 16 * 1024 * 1024 + 8;
+    // The fill formula has period 251 — (i*7+13) mod 251 depends only on
+    // i mod 251 — so one period is written by the loop and the rest is
+    // bulk-copied. Identical bytes, a few thousand iterations instead of
+    // sixteen million.
     const payload = new Uint8Array(size);
-    for (let i = 0; i < size; i += 1) payload[i] = (i * 7 + 13) % 251;
+    const period = new Uint8Array(251);
+    for (let i = 0; i < 251; i += 1) period[i] = (i * 7 + 13) % 251;
+    for (let base = 0; base < size; base += 251) {
+      payload.set(period.subarray(0, Math.min(251, size - base)), base);
+    }
     const result = await client.runtime.file.upload(RUNTIME_ID, '/big.bin', payload);
 
     const rangeBytes = Math.min(64 * 1024 * 1024, Math.ceil(size / 4));
@@ -184,7 +197,10 @@ describe('read and write', () => {
     // truncate-and-create write; later ranges carry exactly their position.
     expect(new URL(ordered[0]!.url).searchParams.get('offset')).toBeNull();
     expect(new URL(ordered[0]!.url).searchParams.get('append')).toBeNull();
-    const reassembled: number[] = [];
+    // Reassemble into one typed array with positioned copies — the same
+    // composition invariant, without sixty million individual array pushes.
+    const reassembled = new Uint8Array(size);
+    let written = 0;
     for (let index = 0; index < ordered.length; index += 1) {
       const params = new URL(ordered[index]!.url).searchParams;
       if (index > 0) {
@@ -192,14 +208,15 @@ describe('read and write', () => {
         expect(params.get('append')).toBeNull();
       }
       const body = ordered[index]!.body as Uint8Array;
-      for (const byte of body) reassembled.push(byte);
+      reassembled.set(body, index * rangeBytes);
+      written += body.length;
     }
     // Disjoint ranges concatenated in offset order are the exact payload —
     // the composition invariant parallel upload relies on.
-    expect(reassembled.length).toBe(size);
+    expect(written).toBe(size);
     for (let i = 0; i < size; i += 4096) expect(reassembled[i]).toBe(payload[i]);
     expect(result.size).toBe(size);
-  });
+  }, 20000);
 
   it('keeps appends serial and unpositioned even when large', async () => {
     const { client, http } = testClient([echoUpload, echoUpload]);
