@@ -72,9 +72,7 @@ export class RuntimeService extends APIResource {
           service: SERVICES.agents,
           body: {
             port,
-            ...(options.expiresInSeconds
-              ? { expires_in_seconds: options.expiresInSeconds }
-              : {}),
+            ...(options.expiresInSeconds ? { expires_in_seconds: options.expiresInSeconds } : {}),
             is_public: options.isPublic ?? false,
             rotate_token: options.rotateToken ?? false,
           },
