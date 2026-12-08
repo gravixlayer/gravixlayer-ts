@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- `publish`: `expiresInSeconds` no longer defaults client-side — omitting it (or passing `0`) publishes a URL that never expires. Explicit positive values are exact seconds, uncapped.
+
 ### Added
 - `recordingStart` accepts `format: 'mp4' | 'hls'` — absent preserves the exact prior wire shape. The type-derived bound handle picks it up automatically.
 - The bound browser handle (`runtime.browser.*`) reaches the full wave surface: `fillForm`, `fetch`, `pauseRules`, `captchaSolve`, `waitControl`, `actionStatus`, `actionCancel`, `bidiEndpoint`, and `bidiEndpointStop` — type-derived delegations (`Parameters<RuntimeBrowser[...]>`) so the bound signatures can never drift from the resource client's. The ergonomic pattern is no longer a second-class citizen.

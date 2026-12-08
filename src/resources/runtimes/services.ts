@@ -25,15 +25,12 @@ import { APIResource } from '../resource.js';
 /** Header carrying the access token for a private published service. */
 const SERVICE_TOKEN_HEADER = 'X-Gravix-Web-Service-Token';
 
-/** How long a published URL lasts by default, in seconds. */
-const DEFAULT_EXPIRY_SECONDS = 3600;
-
 /** Default timeout for requests sent to a published service, in milliseconds. */
 const DEFAULT_SERVICE_TIMEOUT_MS = 60_000;
 
 /** Options for {@link RuntimeService.publish}. */
 export interface PublishOptions extends RequestOptions {
-  /** Seconds until the URL stops working. Defaults to one hour. */
+  /** Seconds until the URL stops working. Omit or pass 0 for no expiry. */
   expiresInSeconds?: number;
   /** Serve without a token, making the URL reachable by anyone who has it. */
   isPublic?: boolean;
@@ -75,7 +72,9 @@ export class RuntimeService extends APIResource {
           service: SERVICES.agents,
           body: {
             port,
-            expires_in_seconds: options.expiresInSeconds ?? DEFAULT_EXPIRY_SECONDS,
+            ...(options.expiresInSeconds
+              ? { expires_in_seconds: options.expiresInSeconds }
+              : {}),
             is_public: options.isPublic ?? false,
             rotate_token: options.rotateToken ?? false,
           },

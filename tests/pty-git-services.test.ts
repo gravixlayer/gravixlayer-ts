@@ -416,9 +416,9 @@ describe('published services', () => {
     const { client, http } = testClient([jsonResponse(SERVICE)]);
     const service = await client.runtime.service.publish(RUNTIME_ID, 8000);
 
+    // No expiry key at all — absence is the never-expire contract.
     expect(http.jsonBody()).toEqual({
       port: 8000,
-      expires_in_seconds: 3600,
       is_public: false,
       rotate_token: false,
     });
