@@ -1463,4 +1463,58 @@ export class BoundBrowser {
   async fork(browserId: string, options?: Parameters<RuntimeBrowser['fork']>[2]) {
     return this.runtimes.browser.fork(this.id(), browserId, options);
   }
+  async fillForm(
+    browserId: string,
+    fields: Parameters<RuntimeBrowser['fillForm']>[2],
+    options?: Parameters<RuntimeBrowser['fillForm']>[3],
+  ) {
+    return this.runtimes.browser.fillForm(this.id(), browserId, fields, options);
+  }
+  async fetch(browserId: string, url: string, options?: Parameters<RuntimeBrowser['fetch']>[3]) {
+    return this.runtimes.browser.fetch(this.id(), browserId, url, options);
+  }
+  async pauseRules(
+    browserId: string,
+    rules: Parameters<RuntimeBrowser['pauseRules']>[2],
+    options?: Parameters<RuntimeBrowser['pauseRules']>[3],
+  ) {
+    return this.runtimes.browser.pauseRules(this.id(), browserId, rules, options);
+  }
+  async captchaSolve(
+    browserId: string,
+    token: string,
+    options?: Parameters<RuntimeBrowser['captchaSolve']>[3],
+  ) {
+    return this.runtimes.browser.captchaSolve(this.id(), browserId, token, options);
+  }
+  async waitControl(
+    browserId: string,
+    mode: Parameters<RuntimeBrowser['waitControl']>[2],
+    options?: Parameters<RuntimeBrowser['waitControl']>[3],
+  ) {
+    return this.runtimes.browser.waitControl(this.id(), browserId, mode, options);
+  }
+  async actionStatus(
+    browserId: string,
+    commandId: string,
+    options?: Parameters<RuntimeBrowser['actionStatus']>[3],
+  ) {
+    return this.runtimes.browser.actionStatus(this.id(), browserId, commandId, options);
+  }
+  async actionCancel(
+    browserId: string,
+    commandId: string,
+    options?: Parameters<RuntimeBrowser['actionCancel']>[3],
+  ) {
+    return this.runtimes.browser.actionCancel(this.id(), browserId, commandId, options);
+  }
+  async bidiEndpoint(browserId: string, options?: Parameters<RuntimeBrowser['bidiEndpoint']>[2]) {
+    return this.runtimes.browser.bidiEndpoint(this.id(), browserId, options);
+  }
+  async bidiEndpointStop(
+    browserId: string,
+    options?: Parameters<RuntimeBrowser['bidiEndpointStop']>[2],
+  ) {
+    return this.runtimes.browser.bidiEndpointStop(this.id(), browserId, options);
+  }
 }

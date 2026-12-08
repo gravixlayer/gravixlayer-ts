@@ -90,8 +90,13 @@ describe('downloads listing filters', () => {
     const { client, http } = testClient([
       jsonResponse({ entry: { download_id: 'd1' }, data: '', sha256: 'abc' }),
     ]);
-    await client.runtime.browser.download(RUNTIME_ID, BID, 'd1', { wantChecksum: true });
+    const got = await client.runtime.browser.download(RUNTIME_ID, BID, 'd1', {
+      wantChecksum: true,
+    });
     expect(http.last().url).toContain('want_checksum=true');
+    // The digest must survive typed parsing — integrity verification is the
+    // entire point of asking for it.
+    expect(got.sha256).toBe('abc');
   });
 });
 
@@ -140,5 +145,26 @@ describe('async execution control plane', () => {
     ]);
     const body = http.jsonBody() as Record<string, unknown>;
     expect(body.rules).toEqual([{ kind: 'url', pattern: 'checkout' }]);
+  });
+});
+
+describe('recording format selector', () => {
+  it('threads format on recording start when set', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ recording_id: 'trec-1', path: '/x', started: true }),
+    ]);
+    await client.runtime.browser.recordingStart(RUNTIME_ID, BID, 't1', { fps: 15, format: 'hls' });
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect(body.format).toBe('hls');
+    expect(body.fps).toBe(15);
+  });
+
+  it('omits format when unset — legacy wire preserved', async () => {
+    const { client, http } = testClient([
+      jsonResponse({ recording_id: 'trec-1', path: '/x', started: true }),
+    ]);
+    await client.runtime.browser.recordingStart(RUNTIME_ID, BID, 't1');
+    const body = http.jsonBody() as Record<string, unknown>;
+    expect('format' in body).toBe(false);
   });
 });

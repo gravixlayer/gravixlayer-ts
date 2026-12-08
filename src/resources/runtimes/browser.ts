@@ -1086,7 +1086,7 @@ export class RuntimeBrowser extends APIResource {
     browserId: string,
     downloadId: string,
     options: RequestOptions & { metaOnly?: boolean; wantChecksum?: boolean } = {},
-  ): Promise<{ entry: BrowserDownload | null; data: string | null }> {
+  ): Promise<{ entry: BrowserDownload | null; data: string | null; sha256: string | null }> {
     assertRuntimeId(runtimeId);
     const { metaOnly, wantChecksum, ...rest } = options;
     const qs = [
@@ -1104,6 +1104,7 @@ export class RuntimeBrowser extends APIResource {
     return {
       entry: r.entry ? parseDownload(r.entry) : null,
       data: typeof r.data === 'string' ? r.data : null,
+      sha256: typeof r.sha256 === 'string' ? r.sha256 : null,
     };
   }
 
@@ -2195,13 +2196,16 @@ export class RuntimeBrowser extends APIResource {
     runtimeId: string,
     browserId: string,
     targetId: string,
-    options: RequestOptions & { fps?: number; quality?: number } = {},
+    options: RequestOptions & { fps?: number; quality?: number; format?: 'mp4' | 'hls' } = {},
   ): Promise<Record<string, unknown>> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, fps, quality } = options;
+    const { signal, requestTimeoutMs, maxRetries, fps, quality, format } = options;
     const body: Record<string, unknown> = {};
     if (fps) body.fps = fps;
     if (quality) body.quality = quality;
+    // Fixed for the recording's life — mp4 is the single-file archival form,
+    // hls the keyframe-aligned segment package for streaming playback.
+    if (format) body.format = format;
     return asRecord(
       await this.http.request({
         method: 'POST',

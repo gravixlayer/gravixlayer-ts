@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `recordingStart` accepts `format: 'mp4' | 'hls'` — absent preserves the exact prior wire shape. The type-derived bound handle picks it up automatically.
+- The bound browser handle (`runtime.browser.*`) reaches the full wave surface: `fillForm`, `fetch`, `pauseRules`, `captchaSolve`, `waitControl`, `actionStatus`, `actionCancel`, `bidiEndpoint`, and `bidiEndpointStop` — type-derived delegations (`Parameters<RuntimeBrowser[...]>`) so the bound signatures can never drift from the resource client's. The ergonomic pattern is no longer a second-class citizen.
+
+### Fixed
+- `browser.download()` no longer drops the server's `sha256` — the digest is now on the result when `wantChecksum` is set, so callers can actually verify integrity. Previously the field was requested on the wire and silently discarded by typed parsing.
+
 ## [0.1.64] - 2026-12-07
 
 ### Added
