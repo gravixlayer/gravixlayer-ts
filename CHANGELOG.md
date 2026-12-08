@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.64] - 2026-12-07
+
 ### Added
 - `browser.open()` completeness: `stealth` (automation-surface hygiene init script on every document), `allowedDomains` (main-frame navigation allowlist), `ignoreCertErrors` (test environments only), and `metadata` (operator key-value labels) — all absent-preserving so default calls are wire-identical to before.
 - `browser.downloads()` accepts the server's listing controls: `filter` (substring match on filename/url), `state` (`in_progress`|`completed`|`canceled` — typed union), and `limit`/`offset` pagination.
