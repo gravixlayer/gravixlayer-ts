@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Streaming artifact downloads on `desktop` — `downloadRecordingVideo` / `downloadRecordingTrajectory` / `downloadArchiveVideo` / `downloadArchiveTrajectory` write to a local file in constant memory (Node). Artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap; prefer these over the bytes-returning variants for anything but small clips. A failed download removes the partial file.
+- `desktop.type` accepts `secretRef` — a runtime-attached secret typed without entering the caller's context.
+
+- Recording archives: `archiveRecording` copies a recording's artifacts into durable platform storage; `recordingArchives` lists the account inventory; `archiveVideo` / `archiveTrajectory` download artifacts after the runtime is destroyed.
+- `display.act` accepts `a11y` tree options — the semantic digest fuses into the same round trip as the screenshot (`ActResult.a11y`); type actions document `secret_ref` resolution.
+- `AnthropicComputerDriver` / `OpenAIComputerDriver` — computer-use drivers adapting model-native tool schemas onto the display surface; inputs carry `coordinate_space: "screenshot"` for platform inverse-mapping, each step one `act` round trip.
+
 ## [0.1.65] - 2026-12-08
 
 - `publish`: `expiresInSeconds` no longer defaults client-side — omitting it (or passing `0`) publishes a URL that never expires. Explicit positive values are exact seconds, uncapped.

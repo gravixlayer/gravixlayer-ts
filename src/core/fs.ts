@@ -176,3 +176,64 @@ export async function readTextFileIfPresent(path: string): Promise<string | unde
     return undefined;
   }
 }
+
+/** The subset of `node:fs/promises` streaming writes need. */
+interface FsWriteModule {
+  open(
+    path: string,
+    flags: string,
+  ): Promise<{ write(chunk: Uint8Array): Promise<unknown>; close(): Promise<void> }>;
+  mkdir(path: string, options: { recursive: true }): Promise<unknown>;
+  rm(path: string, options: { force: true }): Promise<void>;
+}
+
+async function loadFsWrite(): Promise<FsWriteModule> {
+  const specifier = 'node:fs/promises';
+  try {
+    return (await import(/* @vite-ignore */ /* webpackIgnore: true */ specifier)) as FsWriteModule;
+  } catch (cause) {
+    throw new GravixLayerInvalidArgumentError(
+      'Downloading an artifact to a file requires a filesystem, which this runtime does not provide. ' +
+        'Use the bytes-returning variant instead.',
+      { cause },
+    );
+  }
+}
+
+/**
+ * Write a web stream to disk in constant memory.
+ *
+ * Recording artifacts run to multiple gigabytes at the encoder's bitrate
+ * ceiling over the recording duration cap, so downloads stream — buffering
+ * whole would let one artifact OOM the process. A failed stream removes the
+ * partial file: an incomplete artifact must never masquerade as a finished
+ * download.
+ */
+export async function writeStreamToFile(
+  stream: ReadableStream<Uint8Array>,
+  path: string,
+): Promise<void> {
+  const fs = await loadFsWrite();
+  const parent = path.replace(/\\/g, '/').replace(/\/[^/]*$/, '');
+  if (parent && parent !== path) {
+    await fs.mkdir(parent, { recursive: true });
+  }
+  const handle = await fs.open(path, 'w');
+  try {
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.length > 0) await handle.write(value);
+    }
+    await handle.close();
+  } catch (error) {
+    try {
+      await handle.close();
+    } catch {
+      // The close is best-effort — the original failure is the one that matters.
+    }
+    await fs.rm(path, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}

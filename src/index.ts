@@ -15,6 +15,14 @@
  */
 
 export { GravixLayer, type ClientOptions } from './client.js';
+export {
+  AnthropicComputerDriver,
+  OpenAIComputerDriver,
+  captureSize,
+  DEFAULT_CAPTURE_WIDTH,
+  type DriverDisplay,
+  type DriverResult,
+} from './computer-use/drivers.js';
 export { VERSION } from './version.js';
 
 // ---------------------------------------------------------------------------

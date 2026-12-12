@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bytesResponse,
   emptyResponse,
   jsonResponse,
   runtimePayload,
@@ -10,6 +11,88 @@ import {
 } from './helpers.js';
 
 const BID = 'b1';
+
+describe('streaming artifact downloads', () => {
+  // Artifacts run to multiple gigabytes at the encoder's bitrate ceiling
+  // over the recording duration cap — downloads stream to disk in constant
+  // memory, and a failed stream never leaves a partial artifact behind.
+  async function readBack(path: string): Promise<Uint8Array> {
+    const { readFile } = await import('node:fs/promises');
+    return new Uint8Array(await readFile(path));
+  }
+
+  async function exists(path: string): Promise<boolean> {
+    const { access } = await import('node:fs/promises');
+    try {
+      await access(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function tempdir(): Promise<string> {
+    const { mkdtemp } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    return mkdtemp(join(tmpdir(), 'gx-dl-'));
+  }
+
+  it('downloadArchiveVideo writes the exact stream bytes', async () => {
+    const payload = new Uint8Array(2 * 1024 * 1024 + 5).map((_, i) => i % 251);
+    const { client } = testClient([bytesResponse(payload)]);
+    const dir = await tempdir();
+    const out = `${dir}/nested/deep/a.mp4`;
+    await client.runtime.desktop.downloadArchiveVideo('a1', out);
+    const back = await readBack(out);
+    expect(back.length).toBe(payload.length);
+    expect(back[0]).toBe(payload[0]);
+    expect(back[back.length - 1]).toBe(payload[payload.length - 1]);
+  });
+
+  it('downloadRecordingVideo hits the runtime-scoped route', async () => {
+    const { client, http } = testClient([bytesResponse(new Uint8Array([1, 2, 3]))]);
+    const dir = await tempdir();
+    const out = `${dir}/v.mp4`;
+    await client.runtime.desktop.downloadRecordingVideo(RUNTIME_ID, 'r1', out);
+    expect(http.last().url).toContain(`runtime/${RUNTIME_ID}/display/recordings/r1/video`);
+    // The transport's streaming default is SSE-shaped — artifact downloads
+    // declare their real binary accept type instead.
+    expect(http.last().headers['accept']).toBe('application/octet-stream');
+    expect((await readBack(out)).length).toBe(3);
+  });
+
+  it('downloadRecordingTrajectory and downloadArchiveTrajectory write bytes', async () => {
+    const bytes = new TextEncoder().encode('{"a":1}\n'.repeat(500));
+    const { client } = testClient([bytesResponse(bytes), bytesResponse(bytes)]);
+    const dir = await tempdir();
+    const a = `${dir}/t1.ndjson`;
+    const b = `${dir}/t2.ndjson`;
+    await client.runtime.desktop.downloadRecordingTrajectory(RUNTIME_ID, 'r1', a);
+    await client.runtime.desktop.downloadArchiveTrajectory('a1', b);
+    expect((await readBack(a)).length).toBe(bytes.length);
+    expect((await readBack(b)).length).toBe(bytes.length);
+  });
+
+  it('a failed stream removes the partial file', async () => {
+    // A response whose body dies mid-read — the download must reject and
+    // the partial artifact must not survive as a finished-looking file.
+    const dying = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.error(new Error('connection dropped'));
+      },
+    });
+    const { client } = testClient([
+      new Response(dying, { status: 200, headers: { 'content-type': 'video/mp4' } }),
+    ]);
+    const dir = await tempdir();
+    const out = `${dir}/partial.mp4`;
+    await expect(client.runtime.desktop.downloadArchiveVideo('a1', out)).rejects.toThrow();
+    expect(await exists(out)).toBe(false);
+  });
+});
+
 
 describe('display plane', () => {
   it('enables the display with the requested geometry', async () => {
@@ -210,6 +293,15 @@ describe('display plane', () => {
     expect(http.jsonBody()).toEqual({ text: 'big block', mode: 'paste' });
   });
 
+  it('type passes secretRef through without text and rejects both', async () => {
+    const { client, http } = testClient([jsonResponse({})]);
+    await client.runtime.desktop.type(RUNTIME_ID, '', { secretRef: 'vault-login' });
+    expect(http.jsonBody()).toEqual({ text: '', secret_ref: 'vault-login' });
+    await expect(
+      client.runtime.desktop.type(RUNTIME_ID, 'literal', { secretRef: 'vault-login' }),
+    ).rejects.toThrow();
+  });
+
   it('clipboard get/set round-trips through the display', async () => {
     const { client, http } = testClient([jsonResponse({ text: 'hello' }), jsonResponse({})]);
     expect(await client.runtime.desktop.getClipboard(RUNTIME_ID)).toBe('hello');
@@ -251,6 +343,30 @@ describe('display plane', () => {
     expect(body.settle_ms).toBe(200);
     expect((body.actions as unknown[]).length).toBe(2);
     expect((body.observe as Record<string, unknown>).if_rev).toBe(41);
+  });
+
+  it('act() fuses the a11y observation into the same round trip', async () => {
+    const { client, http } = testClient([
+      jsonResponse({
+        settled: true,
+        rev: 43,
+        screenshot: { data: 'UE5H', format: 'png', width: 100, height: 100, scale: 1, rev: 43 },
+        a11y: { rev: 9, truncated: false, elements: [{ ref: 'e1', role: 'push-button', name: 'Save' }] },
+      }),
+    ]);
+    const r = await client.runtime.desktop.act(RUNTIME_ID, {
+      actions: [{ kind: 'click', mouse: { x: 10, y: 20 } }],
+      observe: { format: 'png' },
+      a11y: { max_depth: 4, limit: 200, visible_only: true },
+    });
+    expect(r.a11y).toBeDefined();
+    const tree = r.a11y as Record<string, unknown>;
+    expect(tree.rev).toBe(9);
+    const body = http.jsonBody() as Record<string, unknown>;
+    const a11y = body.a11y as Record<string, unknown>;
+    expect(a11y.max_depth).toBe(4);
+    expect(a11y.limit).toBe(200);
+    expect(a11y.visible_only).toBe(true);
   });
 
   it('act() translates camelCase action fields to wire names', async () => {

@@ -7,6 +7,7 @@
  * `screenshot` when pixels are the answer.
  */
 
+import { writeStreamToFile } from '../../core/fs.js';
 import { asRecord, bool, num, str } from '../../core/parse.js';
 import type { RequestOptions } from '../../core/transport.js';
 import { SERVICES } from '../../core/url.js';
@@ -136,6 +137,11 @@ export interface DisplayAction {
   /** Key name — the flat wire form (`"escape"`, `"ctrl+c"`) or a nested body. */
   readonly key?: string | Record<string, unknown>;
   readonly coordinateSpace?: 'display' | 'screenshot';
+  /**
+   * A `type` action may carry `secretRef` instead of literal text — the
+   * secret resolves server-side against the runtime's attached secrets and
+   * the value never crosses the client or appears in any recording.
+   */
   readonly [field: string]: unknown;
 }
 
@@ -153,6 +159,13 @@ export interface ActOptions extends RequestOptions {
    * `max_height`, `cursor`, `if_rev`). Omit for no image.
    */
   observe?: Record<string, unknown>;
+  /**
+   * Semantic observation — accessibility-tree options in wire form
+   * (`scope`, `app`, `pid`, `max_depth`, `limit`, `visible_only`,
+   * `roles`, `name`, `diff`, `rev`). Pass to fuse the tree into the
+   * same round trip as the pixels — one observation, both halves.
+   */
+  a11y?: Record<string, unknown>;
 }
 
 /** Result of {@link RuntimeDisplay.act} — one agent step. */
@@ -162,6 +175,8 @@ export interface ActResult {
   /** Frame revision at observation time — feed back via `observe.if_rev`. */
   readonly rev: number;
   readonly screenshot?: DisplayScreenshot;
+  /** Present when `a11y` options were passed — the tree digest at observation time. */
+  readonly a11y?: Record<string, unknown>;
 }
 
 /** Window ops accepted by {@link RuntimeDisplay.windowOp}. */
@@ -250,6 +265,11 @@ export interface TypeOptions extends RequestOptions {
    * and lossless for large blocks. Default types keystrokes.
    */
   mode?: 'keys' | 'paste';
+  /**
+   * Name of a runtime-attached secret typed without entering the caller's
+   * context — pass instead of text, never alongside it.
+   */
+  secretRef?: string;
 }
 
 /** One accessibility element in a desktop a11y snapshot. */
@@ -371,6 +391,18 @@ export interface DisplayRecording {
   readonly parentMs: number;
 }
 
+/** A durable recording archive — evidence retained past the runtime's lifetime. */
+export interface RecordingArchive {
+  readonly archiveId: string;
+  readonly runtimeId: string;
+  readonly recId: string;
+  readonly format: string;
+  readonly videoBytes: number;
+  readonly trajectoryBytes: number;
+  readonly durationMs: number;
+  readonly createdAt: number;
+}
+
 /** Options for `recordStart`. */
 export interface RecordStartOptions extends RequestOptions {
   /** Scope capture to one window's rect — `0`/omitted records the whole display. */
@@ -431,6 +463,20 @@ function parseRecording(v: unknown): DisplayRecording {
     marks: Array.isArray(r.marks) ? r.marks.map(String) : [],
     parentRec: r.parent_rec == null ? '' : str(r, 'parent_rec'),
     parentMs: r.parent_ms == null ? 0 : num(r, 'parent_ms'),
+  };
+}
+
+function parseArchive(v: unknown): RecordingArchive {
+  const r = asRecord(v);
+  return {
+    archiveId: str(r, 'archive_id'),
+    runtimeId: r.runtime_id == null ? '' : str(r, 'runtime_id'),
+    recId: str(r, 'rec_id'),
+    format: r.format == null ? '' : str(r, 'format'),
+    videoBytes: r.video_bytes == null ? 0 : num(r, 'video_bytes'),
+    trajectoryBytes: r.trajectory_bytes == null ? 0 : num(r, 'trajectory_bytes'),
+    durationMs: r.duration_ms == null ? 0 : num(r, 'duration_ms'),
+    createdAt: r.created_at == null ? 0 : num(r, 'created_at'),
   };
 }
 
@@ -828,12 +874,15 @@ export class RuntimeDisplay extends APIResource {
   /** Type text into the focused window. */
   async type(runtimeId: string, text: string, options: TypeOptions = {}): Promise<void> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, delayMs, mode } = options;
+    const { signal, requestTimeoutMs, maxRetries, delayMs, mode, secretRef } = options;
+    if (secretRef && text) {
+      throw new Error('pass secretRef instead of text, never both');
+    }
     await this.http.request({
       method: 'POST',
       path: `runtime/${runtimeId}/display/keyboard/type`,
       service: SERVICES.agents,
-      body: { text, delay_ms: delayMs, mode },
+      body: { text, delay_ms: delayMs, mode, secret_ref: secretRef },
       options: { signal, requestTimeoutMs, maxRetries },
     });
   }
@@ -986,7 +1035,7 @@ export class RuntimeDisplay extends APIResource {
    */
   async act(runtimeId: string, options: ActOptions): Promise<ActResult> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, actions, settleMs, timeoutMs, observe } = options;
+    const { signal, requestTimeoutMs, maxRetries, actions, settleMs, timeoutMs, observe, a11y } = options;
     const r = asRecord(
       await this.http.request({
         method: 'POST',
@@ -997,6 +1046,7 @@ export class RuntimeDisplay extends APIResource {
           settle_ms: settleMs,
           timeout_ms: timeoutMs,
           observe,
+          a11y,
         },
         options: { signal, requestTimeoutMs, maxRetries },
       }),
@@ -1005,6 +1055,7 @@ export class RuntimeDisplay extends APIResource {
       settled: bool(r, 'settled'),
       rev: num(r, 'rev'),
       screenshot: r.screenshot !== undefined ? parseShot(r.screenshot) : undefined,
+      a11y: r.a11y !== undefined ? asRecord(r.a11y) : undefined,
     };
   }
 
@@ -1437,5 +1488,138 @@ export class RuntimeDisplay extends APIResource {
       service: SERVICES.agents,
       options,
     });
+  }
+
+  /** Copy the recording's artifacts into durable platform storage — audit
+   * evidence that survives the runtime. Returns the archive descriptor. */
+  async archiveRecording(
+    runtimeId: string,
+    recordingId: string,
+    options: RequestOptions = {},
+  ): Promise<RecordingArchive> {
+    assertRuntimeId(runtimeId);
+    return parseArchive(
+      await this.http.request({
+        method: 'POST',
+        path: `runtime/${runtimeId}/display/recordings/${seg(recordingId)}/archive`,
+        service: SERVICES.agents,
+        body: {},
+        options,
+      }),
+    );
+  }
+
+  /** The account's recording archive inventory, newest first. Archives
+   * outlive the runtimes that produced them. */
+  async recordingArchives(options: RequestOptions = {}): Promise<RecordingArchive[]> {
+    const r = asRecord(
+      await this.http.request({
+        method: 'GET',
+        path: 'recordings',
+        service: SERVICES.agents,
+        options,
+      }),
+    );
+    const list = r.archives;
+    return Array.isArray(list) ? list.map(parseArchive) : [];
+  }
+
+  /** An archived recording's MP4 bytes — retrievable after the runtime is
+   * destroyed. */
+  async archiveVideo(archiveId: string, options: RequestOptions = {}): Promise<Uint8Array> {
+    return this.http.requestBytes({
+      method: 'GET',
+      path: `recordings/${seg(archiveId)}/video`,
+      service: SERVICES.agents,
+      options,
+    });
+  }
+
+  /** An archived recording's event trajectory (ndjson lines). */
+  async archiveTrajectory(archiveId: string, options: RequestOptions = {}): Promise<Uint8Array> {
+    return this.http.requestBytes({
+      method: 'GET',
+      path: `recordings/${seg(archiveId)}/trajectory`,
+      service: SERVICES.agents,
+      options,
+    });
+  }
+
+  /** Stream the recording's MP4 to a local file in constant memory (Node).
+   * Artifacts run to multiple gigabytes at the encoder's bitrate ceiling
+   * over the recording duration cap — prefer this over the bytes-returning
+   * `recordingVideo` for anything but small clips. A failed download
+   * removes the partial file. */
+  async downloadRecordingVideo(
+    runtimeId: string,
+    recordingId: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    assertRuntimeId(runtimeId);
+    await this.downloadArtifact(
+      `runtime/${runtimeId}/display/recordings/${seg(recordingId)}/video`,
+      path,
+      options,
+    );
+  }
+
+  /** Stream the recording's event trajectory (ndjson) to a local file —
+   * same constant-memory and partial-file semantics as
+   * {@link downloadRecordingVideo}. */
+  async downloadRecordingTrajectory(
+    runtimeId: string,
+    recordingId: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    assertRuntimeId(runtimeId);
+    await this.downloadArtifact(
+      `runtime/${runtimeId}/display/recordings/${seg(recordingId)}/trajectory`,
+      path,
+      options,
+    );
+  }
+
+  /** Stream an archived recording's MP4 to a local file in constant memory
+   * (Node) — retrievable after the runtime is destroyed. A failed download
+   * removes the partial file. */
+  async downloadArchiveVideo(
+    archiveId: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    await this.downloadArtifact(`recordings/${seg(archiveId)}/video`, path, options);
+  }
+
+  /** Stream an archived recording's event trajectory (ndjson) to a local
+   * file — same constant-memory and partial-file semantics as
+   * {@link downloadArchiveVideo}. */
+  async downloadArchiveTrajectory(
+    archiveId: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    await this.downloadArtifact(`recordings/${seg(archiveId)}/trajectory`, path, options);
+  }
+
+  /** One artifact download: the transport's streaming primitive serves SSE
+   * by default, so the binary body declares its real accept type — caller
+   * headers still win. */
+  private async downloadArtifact(
+    requestPath: string,
+    path: string,
+    options: RequestOptions,
+  ): Promise<void> {
+    const stream = await this.http.requestStream({
+      method: 'GET',
+      path: requestPath,
+      service: SERVICES.agents,
+      options: {
+        ...options,
+        headers: { accept: 'application/octet-stream', ...options.headers },
+      },
+    });
+    await writeStreamToFile(stream, path);
   }
 }
