@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.66] - 2026-12-12
+
 - Streaming artifact downloads on `desktop` — `downloadRecordingVideo` / `downloadRecordingTrajectory` / `downloadArchiveVideo` / `downloadArchiveTrajectory` write to a local file in constant memory (Node). Artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap; prefer these over the bytes-returning variants for anything but small clips. A failed download removes the partial file.
 - `desktop.type` accepts `secretRef` — a runtime-attached secret typed without entering the caller's context.
 
@@ -977,7 +979,8 @@ First release. Full coverage of the GravixLayer API.
   `trace`, `traced`, and `runtimeSpan` helpers, active only when
   `@opentelemetry/api` is installed and telemetry is enabled.
 
-[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.65...HEAD
+[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.66...HEAD
+[0.1.66]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.66
 [0.1.65]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.65
 [0.1.64]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.64
 [0.1.63]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.63

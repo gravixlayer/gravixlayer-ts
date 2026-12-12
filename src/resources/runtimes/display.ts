@@ -1035,7 +1035,8 @@ export class RuntimeDisplay extends APIResource {
    */
   async act(runtimeId: string, options: ActOptions): Promise<ActResult> {
     assertRuntimeId(runtimeId);
-    const { signal, requestTimeoutMs, maxRetries, actions, settleMs, timeoutMs, observe, a11y } = options;
+    const { signal, requestTimeoutMs, maxRetries, actions, settleMs, timeoutMs, observe, a11y } =
+      options;
     const r = asRecord(
       await this.http.request({
         method: 'POST',

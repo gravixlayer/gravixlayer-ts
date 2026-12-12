@@ -28,7 +28,10 @@ export function captureSize(
   displayHeight: number,
   captureWidth: number = DEFAULT_CAPTURE_WIDTH,
 ): { width: number; height: number } {
-  const pct = Math.max(1, Math.min(100, Math.floor((captureWidth * 100) / Math.max(1, displayWidth))));
+  const pct = Math.max(
+    1,
+    Math.min(100, Math.floor((captureWidth * 100) / Math.max(1, displayWidth))),
+  );
   return {
     width: Math.max(1, Math.floor((displayWidth * pct) / 100)),
     height: Math.max(1, Math.floor((displayHeight * pct) / 100)),
@@ -149,7 +152,14 @@ export class AnthropicComputerDriver {
       const button = action.replace('_click', '') as 'left' | 'right' | 'middle';
       actions = [inputAction('click', { x, y, button })];
     } else if (action === 'double_click' || action === 'triple_click') {
-      actions = [inputAction('click', { x, y, button: 'left', click_count: action === 'double_click' ? 2 : 3 })];
+      actions = [
+        inputAction('click', {
+          x,
+          y,
+          button: 'left',
+          click_count: action === 'double_click' ? 2 : 3,
+        }),
+      ];
     } else if (action === 'mouse_move') {
       actions = [inputAction('move', { x, y })];
     } else if (action === 'left_click_drag') {
@@ -159,9 +169,10 @@ export class AnthropicComputerDriver {
       actions = [inputAction('type', undefined, { text: input.text ?? '' })];
     } else if (action === 'key') {
       const keys = splitChord(input.text ?? '');
-      actions = keys.length === 1
-        ? [inputAction('press', undefined, { key: keys[0] })]
-        : [inputAction('hotkey', undefined, { keys })];
+      actions =
+        keys.length === 1
+          ? [inputAction('press', undefined, { key: keys[0] })]
+          : [inputAction('hotkey', undefined, { keys })];
     } else if (action === 'scroll') {
       const amount = input.scroll_amount ?? 3;
       const direction = (input.scroll_direction ?? 'down').toLowerCase();
@@ -169,7 +180,9 @@ export class AnthropicComputerDriver {
       const dx = direction === 'right' ? amount * 120 : direction === 'left' ? -amount * 120 : 0;
       actions = [inputAction('scroll', { x, y, dx, dy })];
     } else if (action === 'wait') {
-      actions = [inputAction('wait', undefined, undefined, Math.floor((input.duration ?? 1) * 1000))];
+      actions = [
+        inputAction('wait', undefined, undefined, Math.floor((input.duration ?? 1) * 1000)),
+      ];
     } else {
       throw new Error(`unsupported computer-use action '${action}'`);
     }
@@ -250,9 +263,10 @@ export class OpenAIComputerDriver {
         break;
       case 'keypress': {
         const keys = act.keys ?? [];
-        actions = keys.length === 1
-          ? [inputAction('press', undefined, { key: keys[0] })]
-          : [inputAction('hotkey', undefined, { keys })];
+        actions =
+          keys.length === 1
+            ? [inputAction('press', undefined, { key: keys[0] })]
+            : [inputAction('hotkey', undefined, { keys })];
         break;
       }
       case 'drag': {

@@ -93,7 +93,6 @@ describe('streaming artifact downloads', () => {
   });
 });
 
-
 describe('display plane', () => {
   it('enables the display with the requested geometry', async () => {
     const { client, http } = testClient([
@@ -351,7 +350,11 @@ describe('display plane', () => {
         settled: true,
         rev: 43,
         screenshot: { data: 'UE5H', format: 'png', width: 100, height: 100, scale: 1, rev: 43 },
-        a11y: { rev: 9, truncated: false, elements: [{ ref: 'e1', role: 'push-button', name: 'Save' }] },
+        a11y: {
+          rev: 9,
+          truncated: false,
+          elements: [{ ref: 'e1', role: 'push-button', name: 'Save' }],
+        },
       }),
     ]);
     const r = await client.runtime.desktop.act(RUNTIME_ID, {

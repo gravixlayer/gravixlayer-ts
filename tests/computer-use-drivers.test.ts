@@ -82,7 +82,11 @@ describe('AnthropicComputerDriver', () => {
   it('drag uses start and end coordinates', async () => {
     const display = new FakeDisplay();
     const d = new AnthropicComputerDriver(display, 'rt');
-    await d.execute({ action: 'left_click_drag', coordinate: [300, 400], start_coordinate: [100, 200] });
+    await d.execute({
+      action: 'left_click_drag',
+      coordinate: [300, 400],
+      start_coordinate: [100, 200],
+    });
     const m = firstAction(display).mouse as Record<string, unknown>;
     expect([m.x, m.y, m.to_x, m.to_y]).toEqual([100, 200, 300, 400]);
   });
@@ -90,7 +94,12 @@ describe('AnthropicComputerDriver', () => {
   it('scroll direction signs', async () => {
     const display = new FakeDisplay();
     const d = new AnthropicComputerDriver(display, 'rt');
-    await d.execute({ action: 'scroll', coordinate: [1, 1], scroll_direction: 'up', scroll_amount: 2 });
+    await d.execute({
+      action: 'scroll',
+      coordinate: [1, 1],
+      scroll_direction: 'up',
+      scroll_amount: 2,
+    });
     expect((firstAction(display).mouse as Record<string, unknown>).dy).toBe(-240);
   });
 
@@ -128,7 +137,14 @@ describe('OpenAIComputerDriver', () => {
   it('drag path endpoints', async () => {
     const display = new FakeDisplay();
     const d = new OpenAIComputerDriver(display, 'rt');
-    await d.execute({ type: 'drag', path: [{ x: 1, y: 2 }, { x: 5, y: 6 }, { x: 9, y: 10 }] });
+    await d.execute({
+      type: 'drag',
+      path: [
+        { x: 1, y: 2 },
+        { x: 5, y: 6 },
+        { x: 9, y: 10 },
+      ],
+    });
     const m = firstAction(display).mouse as Record<string, unknown>;
     expect([m.x, m.y, m.to_x, m.to_y]).toEqual([1, 2, 9, 10]);
   });
