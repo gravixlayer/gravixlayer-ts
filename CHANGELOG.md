@@ -6,7 +6,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.1.67]
+## [0.1.67] - 2026-12-29
 
 - Wrong-region errors expose their correction contract: `region` and `api_base`/`apiBase` are readable on the SDK error type whenever the server names them, so a misconfigured client sees exactly which endpoint to use. No automatic repin or retry — the error tells the truth once and the user fixes the configuration once.
 - Region-aware endpoint selection: passing `region` now derives the endpoint — `https://api.<region>.gravixlayer.ai` — so transport and placement always agree, and creates in that client carry the region. An explicit `baseUrl` still wins for custom deployments. Region names are validated on the derivation path, where the name interpolates into the endpoint authority.
@@ -987,7 +987,8 @@ First release. Full coverage of the GravixLayer API.
   `trace`, `traced`, and `runtimeSpan` helpers, active only when
   `@opentelemetry/api` is installed and telemetry is enabled.
 
-[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.66...HEAD
+[Unreleased]: https://github.com/gravixlayer/gravixlayer-ts/compare/v0.1.67...HEAD
+[0.1.67]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.67
 [0.1.66]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.66
 [0.1.65]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.65
 [0.1.64]: https://github.com/gravixlayer/gravixlayer-ts/releases/tag/v0.1.64
