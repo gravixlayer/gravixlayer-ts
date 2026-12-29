@@ -218,9 +218,7 @@ export class GravixLayer implements ClientContext {
     this.region = (options.region ?? readEnvOr('GRAVIXLAYER_REGION', '')).trim();
 
     const explicitUrl = options.baseUrl ?? readEnv('GRAVIXLAYER_BASE_URL');
-    const baseUrl = resolveEndpoint(this.region, explicitUrl)
-      .trim()
-      .replace(/\/+$/, '');
+    const baseUrl = resolveEndpoint(this.region, explicitUrl).trim().replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) {
       throw new GravixLayerInvalidArgumentError(
         `The base URL must start with http:// or https://. Received ${JSON.stringify(baseUrl)}.`,

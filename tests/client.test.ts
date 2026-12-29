@@ -44,7 +44,11 @@ describe('construction', () => {
   });
 
   it('prefers an explicit base URL over region derivation', () => {
-    const client = new GravixLayer({ apiKey: 'k', baseUrl: 'https://api.example.test', region: 'eu-west-1' });
+    const client = new GravixLayer({
+      apiKey: 'k',
+      baseUrl: 'https://api.example.test',
+      region: 'eu-west-1',
+    });
     expect(client.baseUrl).toBe('https://api.example.test');
     expect(client.region).toBe('eu-west-1');
   });
@@ -53,7 +57,11 @@ describe('construction', () => {
     expect(() => new GravixLayer({ apiKey: 'k', region: 'evil.com/x' })).toThrow(/region/);
     // …but an explicit endpoint bypasses derivation, so operator-defined
     // names outside the cloud shape still pass into create bodies.
-    const client = new GravixLayer({ apiKey: 'k', baseUrl: 'https://api.example.test', region: 'custom_Region' });
+    const client = new GravixLayer({
+      apiKey: 'k',
+      baseUrl: 'https://api.example.test',
+      region: 'custom_Region',
+    });
     expect(client.region).toBe('custom_Region');
   });
 
