@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.67]
+
+- Wrong-region errors expose their correction contract: `region` and `api_base`/`apiBase` are readable on the SDK error type whenever the server names them, so a misconfigured client sees exactly which endpoint to use. No automatic repin or retry — the error tells the truth once and the user fixes the configuration once.
+- Region-aware endpoint selection: passing `region` now derives the endpoint — `https://api.<region>.gravixlayer.ai` — so transport and placement always agree, and creates in that client carry the region. An explicit `baseUrl` still wins for custom deployments. Region names are validated on the derivation path, where the name interpolates into the endpoint authority.
+- Regionless clients no longer hardcode a placement default: `new GravixLayer()` keeps the well-known endpoint and create bodies omit `region` entirely, so the server resolves the platform default — the default lives in one place and can never drift client-side. `client.region` is now empty when no region was chosen (previously `"us-central-1"`); passing `region` explicitly is unchanged.
+- Cloud now follows the identical contract as region: `new GravixLayer()` no longer defaults `cloud` to `"gravix"` — `client.cloud` is empty when no cloud was chosen, and runtime/template create bodies omit `cloud` entirely, so the server resolves the platform default placement (empty cloud means the platform's own cloud today) in exactly one place. This eliminates the latent conflict class where a client-injected cloud could override residency pinning or conflict with a future non-default platform placement. Passing `cloud` explicitly — option or `GRAVIXLAYER_CLOUD` — is carried into bodies exactly as before. Behavior only changes for callers who relied on the implicit cloud pin, and explicit-cloud callers are byte-identical.
+
+
 ## [0.1.66] - 2026-12-12
 
 - Streaming artifact downloads on `desktop` — `downloadRecordingVideo` / `downloadRecordingTrajectory` / `downloadArchiveVideo` / `downloadArchiveTrajectory` write to a local file in constant memory (Node). Artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap; prefer these over the bytes-returning variants for anything but small clips. A failed download removes the partial file.

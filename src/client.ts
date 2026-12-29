@@ -28,11 +28,35 @@ import { VERSION } from './version.js';
 /** Where the API lives when no base URL is configured. */
 const DEFAULT_BASE_URL = 'https://api.gravixlayer.ai';
 
-/** Default cloud for runtime placement. */
-const DEFAULT_CLOUD = 'gravix';
+/**
+ * Region names are lowercase hyphenated segments in every cloud naming
+ * scheme the platform uses. The shape is enforced only on the derivation
+ * path, where the name interpolates into the endpoint authority and must
+ * never carry URL-significant bytes — custom deployments with an explicit
+ * base URL bypass derivation entirely.
+ */
+const REGION_SHAPE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
-/** Default region for runtime placement. */
-const DEFAULT_REGION = 'us-central-1';
+/**
+ * The SDK endpoint contract: an explicit base URL wins; a supplied region
+ * derives `https://api.<region>.gravixlayer.ai` so transport and placement
+ * can never disagree; otherwise the well-known endpoint, whose creates
+ * carry no region and let the server resolve the platform default — the
+ * default lives in exactly one place, never client-side.
+ */
+function resolveEndpoint(region: string, explicitUrl: string | undefined): string {
+  if (explicitUrl) return explicitUrl;
+  if (region) {
+    if (!REGION_SHAPE.test(region)) {
+      throw new GravixLayerInvalidArgumentError(
+        '`region` must be a lowercase region name such as "us-central-1" — ' +
+          'it interpolates into the endpoint authority.',
+      );
+    }
+    return `https://api.${region}.gravixlayer.ai`;
+  }
+  return DEFAULT_BASE_URL;
+}
 
 /** Default request timeout in milliseconds. */
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -65,8 +89,10 @@ export interface ClientOptions {
   /**
    * Region used when a call does not name one.
    *
-   * Applied to runtime creates and template builds. Defaults to
-   * `GRAVIXLAYER_REGION`, then `us-central-1`.
+   * Supplied — here or through `GRAVIXLAYER_REGION` — the endpoint derives
+   * from it (`https://api.<region>.gravixlayer.ai`) unless an explicit
+   * `baseUrl` is set, and creates carry it. Omitted, creates carry no
+   * region and the server resolves the platform default.
    */
   region?: string;
   /** Request timeout in milliseconds. Defaults to 60000. `0` disables it. */
@@ -118,7 +144,8 @@ export interface ClientOptions {
  * ```ts
  * import { GravixLayer } from 'gravixlayer';
  *
- * const client = new GravixLayer(); // defaults to cloud="gravix", region="us-central-1"
+ * const client = new GravixLayer(); // platform-default placement, well-known endpoint
+ * const eu = new GravixLayer({ region: "eu-west-1" }); // endpoint and placement both eu-west-1
  *
  * const sandbox = await client.runtime.create(); // defaults to template="base-small"
  * const result = await sandbox.runCode('print("hello")');
@@ -148,9 +175,17 @@ export class GravixLayer implements ClientContext {
   readonly transport: Transport;
   /** API base URL, without a trailing slash. */
   readonly baseUrl: string;
-  /** Default cloud for runtime and template placement. */
+  /**
+   * Cloud for runtime and template placement. Supplied, creates carry it.
+   * Empty, creates carry none and the server resolves the platform default
+   * — same contract as region.
+   */
   readonly cloud: string;
-  /** Default region for runtime and template placement. */
+  /**
+   * Region for placement and routing. Supplied, the endpoint derives from
+   * it and creates carry it. Empty, the client keeps the well-known endpoint,
+   * sends no region, and the server resolves the platform default.
+   */
   readonly region: string;
   /** Default request timeout in milliseconds. */
   readonly timeout: number;
@@ -173,7 +208,17 @@ export class GravixLayer implements ClientContext {
       );
     }
 
-    const baseUrl = (options.baseUrl ?? readEnvOr('GRAVIXLAYER_BASE_URL', DEFAULT_BASE_URL))
+    // Cloud follows the region contract exactly: carried when the caller
+    // chose one, omitted otherwise — the server resolves the platform
+    // default placement in exactly one place, never client-side.
+    this.cloud = (options.cloud ?? readEnvOr('GRAVIXLAYER_CLOUD', '')).trim();
+    // Region is a routing decision, not a label — supplied, the endpoint
+    // derives from it; omitted, creates carry no region and the server
+    // resolves the platform default. See resolveEndpoint.
+    this.region = (options.region ?? readEnvOr('GRAVIXLAYER_REGION', '')).trim();
+
+    const explicitUrl = options.baseUrl ?? readEnv('GRAVIXLAYER_BASE_URL');
+    const baseUrl = resolveEndpoint(this.region, explicitUrl)
       .trim()
       .replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) {
@@ -183,8 +228,6 @@ export class GravixLayer implements ClientContext {
     }
 
     this.baseUrl = baseUrl;
-    this.cloud = options.cloud ?? readEnvOr('GRAVIXLAYER_CLOUD', DEFAULT_CLOUD);
-    this.region = options.region ?? readEnvOr('GRAVIXLAYER_REGION', DEFAULT_REGION);
     this.timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
 

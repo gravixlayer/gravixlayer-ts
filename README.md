@@ -24,8 +24,12 @@ console.log(result.text);
 await sandbox.kill();
 ```
 
-Cloud and region default to `gravix` / `us-central-1`. Override with
-`GRAVIXLAYER_CLOUD` / `GRAVIXLAYER_REGION`, or pass them to the client.
+Placement is automatic — the client targets the platform endpoint and the
+platform places each runtime in the default region. Pin a region with
+`region` or `GRAVIXLAYER_REGION`: the client then targets that region's
+endpoint, so transport and placement can never disagree. Wrong-region
+rejections surface verbatim — `error.region` and `error.apiBase` ride the
+error with the endpoint that owns the object; nothing is retried or re-sent.
 
 **Docs:** [docs.gravixlayer.ai](https://docs.gravixlayer.ai) ·
 **Examples:** [examples/](examples/)
@@ -46,8 +50,7 @@ every visitor. Call the API from your own server.
 ```ts
 const client = new GravixLayer({
   apiKey: process.env.GRAVIXLAYER_API_KEY,
-  cloud: 'gravix',
-  region: 'us-central-1',
+  region: 'us-central-1', // optional — pins that region
 });
 ```
 
@@ -56,7 +59,7 @@ const client = new GravixLayer({
 | `apiKey` | `GRAVIXLAYER_API_KEY` | Required. |
 | `baseUrl` | `GRAVIXLAYER_BASE_URL`, then `https://api.gravixlayer.ai` | |
 | `cloud` | `GRAVIXLAYER_CLOUD`, then `gravix` | Runtimes and template builds. |
-| `region` | `GRAVIXLAYER_REGION`, then `us-central-1` | Runtimes and template builds. |
+| `region` | `GRAVIXLAYER_REGION`, then unset — automatic placement | Derives the region endpoint when set. |
 | `timeout` | `60000` | Per request, in milliseconds. `0` disables it. |
 | `maxRetries` | `3` | Transient failures only. |
 | `http2` | `true` | Node only. One HTTP/2 session per origin; `false` selects HTTP/1.1 keep-alive. |
@@ -152,7 +155,7 @@ console.log(ssh.connectCmd);
 ## Templates
 
 Build an image once so runtimes start with everything already installed.
-Placement follows the client (`gravix` / `us-central-1` unless you override it).
+Placement follows the client — automatic unless a region is pinned.
 
 ```ts
 import { TemplateBuilder } from 'gravixlayer';

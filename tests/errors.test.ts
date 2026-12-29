@@ -80,3 +80,26 @@ describe('errorFromStatus', () => {
     expect(error.message).not.toContain('sk-secret');
   });
 });
+
+describe('wrong-region error surface', () => {
+  it('exposes region and apiBase from the envelope', () => {
+    const error = errorFromStatus(421, 'object belongs to another region', {
+      body: {
+        message: 'object belongs to another region',
+        code: 'region_mismatch',
+        region: 'eu-west-1',
+        api_base: 'https://api.eu-west-1.gravixlayer.ai',
+      },
+    });
+    expect(error.status).toBe(421);
+    expect(error.code).toBe('region_mismatch');
+    expect(error.region).toBe('eu-west-1');
+    expect(error.apiBase).toBe('https://api.eu-west-1.gravixlayer.ai');
+  });
+
+  it('answers undefined on errors that carry neither field', () => {
+    const error = errorFromStatus(404, 'not found', { body: { message: 'not found' } });
+    expect(error.region).toBeUndefined();
+    expect(error.apiBase).toBeUndefined();
+  });
+});

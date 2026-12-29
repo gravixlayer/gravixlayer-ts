@@ -22,15 +22,15 @@ import {
 } from './helpers.js';
 
 describe('create', () => {
-  it('sends the default template with the client cloud and region', async () => {
+  it('sends the default template with no placement keys when none was chosen', async () => {
     const { client, http } = testClient([jsonResponse(runtimePayload())]);
     const runtime = await client.runtime.create();
 
     expect(http.last().method).toBe('POST');
     expect(http.last().url).toBe('https://api.test.invalid/v1/agents/runtime');
+    // Placementless client: the body carries neither cloud nor region —
+    // the server resolves the platform default.
     expect(http.jsonBody()).toEqual({
-      cloud: 'gravix',
-      region: 'us-central-1',
       template: 'base-small',
     });
     expect(runtime.runtimeId).toBe(RUNTIME_ID);
@@ -78,8 +78,6 @@ describe('create', () => {
     await client.runtime.create({ timeout: 30 });
 
     expect(http.jsonBody()).toEqual({
-      cloud: 'gravix',
-      region: 'us-central-1',
       template: 'base-small',
       timeout: 30,
     });

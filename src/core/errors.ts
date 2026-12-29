@@ -92,10 +92,37 @@ export class GravixLayerError extends Error {
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
+  /**
+   * The owning region when the server names one — the `region` field of the
+   * error envelope, present on wrong-region rejections so the caller sees
+   * exactly which region to configure. `undefined` otherwise.
+   */
+  get region(): string | undefined {
+    return envelopeField(this.body, 'region');
+  }
+
+  /**
+   * The endpoint that serves the object — the `api_base` field of the error
+   * envelope on wrong-region rejections. `undefined` otherwise.
+   */
+  get apiBase(): string | undefined {
+    return envelopeField(this.body, 'api_base');
+  }
+
   /** Same as Python `str(exc)`: the product line only, no class prefix. */
   override toString(): string {
     return this.message;
   }
+}
+
+function envelopeField(body: unknown, key: string): string | undefined {
+  if (body !== null && typeof body === 'object') {
+    const value = (body as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return undefined;
 }
 
 /** The API key is missing, malformed, or not authorized (HTTP 401). */

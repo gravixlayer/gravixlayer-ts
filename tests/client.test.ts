@@ -30,8 +30,31 @@ describe('construction', () => {
   it('defaults the base URL, cloud, and region', () => {
     const client = new GravixLayer({ apiKey: 'k' });
     expect(client.baseUrl).toBe('https://api.gravixlayer.ai');
-    expect(client.cloud).toBe('gravix');
-    expect(client.region).toBe('us-central-1');
+    // Neither dimension is a client default: creates carry neither, and the
+    // server resolves the platform default placement — which lives in
+    // exactly one place, never client-side.
+    expect(client.cloud).toBe('');
+    expect(client.region).toBe('');
+  });
+
+  it('derives the endpoint from a supplied region', () => {
+    const client = new GravixLayer({ apiKey: 'k', region: 'eu-west-1' });
+    expect(client.baseUrl).toBe('https://api.eu-west-1.gravixlayer.ai');
+    expect(client.region).toBe('eu-west-1');
+  });
+
+  it('prefers an explicit base URL over region derivation', () => {
+    const client = new GravixLayer({ apiKey: 'k', baseUrl: 'https://api.example.test', region: 'eu-west-1' });
+    expect(client.baseUrl).toBe('https://api.example.test');
+    expect(client.region).toBe('eu-west-1');
+  });
+
+  it('rejects a region shape that cannot interpolate into the authority', () => {
+    expect(() => new GravixLayer({ apiKey: 'k', region: 'evil.com/x' })).toThrow(/region/);
+    // …but an explicit endpoint bypasses derivation, so operator-defined
+    // names outside the cloud shape still pass into create bodies.
+    const client = new GravixLayer({ apiKey: 'k', baseUrl: 'https://api.example.test', region: 'custom_Region' });
+    expect(client.region).toBe('custom_Region');
   });
 
   it('reads the base URL, cloud, and region from the environment', () => {

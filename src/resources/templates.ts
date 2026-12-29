@@ -7,7 +7,7 @@
  * the installation.
  */
 
-import { GravixLayerError, GravixLayerInvalidArgumentError } from '../core/errors.js';
+import { GravixLayerError } from '../core/errors.js';
 import { asRecord } from '../core/parse.js';
 import { BuildProgress, TEMPLATE_BUILD_PHASE_LABELS, stderrIsTty } from '../core/progress.js';
 import { sleep } from '../core/time.js';
@@ -83,13 +83,15 @@ export interface ListTemplatesOptions extends RequestOptions {
 /** Options for {@link Templates.build}. */
 export interface BuildTemplateOptions extends RequestOptions {
   /**
-   * Cloud to build in. Defaults to the client's cloud (`gravix`, or
-   * `GRAVIXLAYER_CLOUD`).
+   * Cloud to build in. Defaults to the client's cloud (`GRAVIXLAYER_CLOUD`);
+   * when neither names one the payload carries none and the server resolves
+   * the platform default placement.
    */
   cloud?: string;
   /**
-   * Region to build in. Defaults to the client's region (`us-central-1`, or
-   * `GRAVIXLAYER_REGION`).
+   * Region to build in. Defaults to the client's region
+   * (`GRAVIXLAYER_REGION`); when neither names one the payload carries none
+   * and the server resolves the platform default placement.
    */
   region?: string;
 }
@@ -149,8 +151,9 @@ function templateBuildDisplayName(source: TemplateBuilder | Record<string, unkno
 export class Templates extends APIResource {
   /**
    * Fill cloud and region from the client unless the payload or call already
-   * named them. Same contract as runtime create: `new GravixLayer()` builds
-   * in gravix/us-central-1.
+   * named them. Same contract as runtime create: either dimension is carried
+   * only when chosen — unset, the server resolves the platform default
+   * placement.
    */
   private withPlacement(
     payload: Record<string, unknown>,
@@ -158,27 +161,29 @@ export class Templates extends APIResource {
   ): Record<string, unknown> {
     const cloud = nonempty(payload['cloud']) ?? nonempty(options.cloud) ?? this.cloud;
     const region = nonempty(payload['region']) ?? nonempty(options.region) ?? this.region;
-    if (!cloud) {
-      throw new GravixLayerInvalidArgumentError(
-        'A cloud is required. Pass `cloud` to build(), or set it on the client.',
-      );
+    const out: Record<string, unknown> = { ...payload };
+    if (cloud) {
+      out['cloud'] = cloud;
+    } else {
+      delete out['cloud'];
     }
-    if (!region) {
-      throw new GravixLayerInvalidArgumentError(
-        'A region is required. Pass `region` to build(), or set it on the client.',
-      );
+    if (region) {
+      out['region'] = region;
+    } else {
+      delete out['region'];
     }
-    return { ...payload, cloud, region };
+    return out;
   }
   /**
    * Start a build and return immediately.
    *
    * Use {@link buildAndWait} unless you want to drive the polling yourself.
    *
-   * Cloud and region default to the client's (`gravix` / `us-central-1`) so a
-   * `new GravixLayer()` call builds where runtimes from the same client
-   * would be created. Pass them here, or set them on the builder payload,
-   * to override.
+   * Cloud and region default to the client's — and when the client names
+   * neither, the payload carries neither and the server resolves the
+   * platform default placement, so a bare `new GravixLayer()` builds exactly
+   * where runtimes from the same client would be created. Pass them here,
+   * or set them on the builder payload, to override.
    */
   async build(
     template: TemplateBuilder | Record<string, unknown>,

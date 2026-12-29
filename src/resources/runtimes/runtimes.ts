@@ -85,7 +85,11 @@ export interface CreateRuntimeOptions extends RequestOptions {
    * Mutually exclusive with a non-default `template`.
    */
   snapshot?: string;
-  /** Cloud to place the runtime on. Defaults to the client's cloud. */
+  /**
+   * Cloud to place the runtime on. Defaults to the client's cloud; when
+   * neither names one the body carries none and the server resolves the
+   * platform default placement.
+   */
   cloud?: string;
   /** Region to place the runtime in. Defaults to the client's region. */
   region?: string;
@@ -489,23 +493,23 @@ export class Runtimes extends APIResource {
     const cloud = options.cloud ?? this.cloud;
     const region = options.region ?? this.region;
 
-    if (!cloud) {
-      throw new GravixLayerInvalidArgumentError(
-        'A cloud is required. Pass `cloud` to create(), or set it on the client.',
-      );
-    }
-    if (!region) {
-      throw new GravixLayerInvalidArgumentError(
-        'A region is required. Pass `region` to create(), or set it on the client.',
-      );
-    }
     if (options.snapshot && options.template && options.template !== DEFAULT_TEMPLATE) {
       throw new GravixLayerInvalidArgumentError(
         '`template` and `snapshot` are mutually exclusive. A snapshot already carries its template.',
       );
     }
 
-    const body: Record<string, unknown> = { cloud, region };
+    const body: Record<string, unknown> = {};
+    // Cloud and region share one contract: carried only when the caller
+    // chose one — the endpoint and the body then agree by construction.
+    // Unset, the server resolves the platform default placement: the
+    // default lives in one place and the client never hardcodes it.
+    if (cloud) {
+      body['cloud'] = cloud;
+    }
+    if (region) {
+      body['region'] = region;
+    }
     if (options.snapshot) {
       body['snapshot'] = options.snapshot;
     } else {
